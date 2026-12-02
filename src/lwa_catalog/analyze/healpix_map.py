@@ -580,3 +580,244 @@ def metacatalog_to_hips(
         threads=threads,
         properties=properties,
     )
+
+
+def catalog_disc_mask(
+    nside: int,
+    nest: bool,
+    sources: pd.DataFrame,
+    *,
+    radius_deg: float | None = None,
+    bmaj_factor: float | None = None,
+    bmaj_col: str = "BMAJ",
+) -> np.ndarray:
+    """Boolean invalid mask (``True`` = blank) from circular sky discs.
+
+    Exactly one of *radius_deg* (fixed radius for every row) or *bmaj_factor*
+    (per-row radius ``factor × BMAJ``) must be set.
+
+    When *bmaj_factor* is used, rows with non-finite / non-positive ``BMAJ``
+    fall back to the median finite ``BMAJ`` of the catalog; if none are
+    finite, the HEALPix pixel scale is used. Radius is floored at one pixel.
+
+    Parameters
+    ----------
+    nside, nest
+        HEALPix resolution and nesting of the output mask.
+    sources
+        Catalog with ``RA`` / ``DEC`` (degrees); needs *bmaj_col* when using
+        *bmaj_factor*.
+    radius_deg
+        Fixed disc radius in degrees (artifact zones).
+    bmaj_factor
+        Multiplier of per-row restoring-beam major axis (compact blank).
+    bmaj_col
+        Column holding FWHM major axis in degrees.
+
+    Returns
+    -------
+    ndarray of bool
+        Length ``12 * nside**2``; ``True`` where pixels fall inside any disc.
+    """
+    hp = _require_healpy()
+    nside_i = int(nside)
+    nest_b = bool(nest)
+    npix = hp.nside2npix(nside_i)
+    invalid = np.zeros(npix, dtype=bool)
+
+    use_fixed = radius_deg is not None
+    use_bmaj = bmaj_factor is not None
+    if use_fixed == use_bmaj:
+        msg = "pass exactly one of radius_deg= or bmaj_factor="
+        raise ValueError(msg)
+
+    if sources is None or sources.empty:
+        return invalid
+    if "RA" not in sources.columns or "DEC" not in sources.columns:
+        msg = "sources need RA and DEC columns"
+        raise ValueError(msg)
+
+    ra = pd.to_numeric(sources["RA"], errors="coerce").to_numpy(dtype=float)
+    dec = pd.to_numeric(sources["DEC"], errors="coerce").to_numpy(dtype=float)
+    pix_deg = float(hp.nside2resol(nside_i, arcmin=True) / 60.0)
+
+    if use_fixed:
+        r_fixed = float(radius_deg)
+        if not np.isfinite(r_fixed) or r_fixed <= 0.0:
+            return invalid
+        r_fixed = max(r_fixed, pix_deg)
+        for i in range(len(sources)):
+            if not (np.isfinite(ra[i]) and np.isfinite(dec[i])):
+                continue
+            vec = hp.ang2vec(np.deg2rad(90.0 - dec[i]), np.deg2rad(ra[i]))
+            pix = hp.query_disc(nside_i, vec, np.deg2rad(r_fixed), nest=nest_b)
+            invalid[pix] = True
+        return invalid
+
+    # Per-row BMAJ × factor
+    factor = float(bmaj_factor)
+    if not np.isfinite(factor) or factor <= 0.0:
+        return invalid
+    if bmaj_col in sources.columns:
+        bmaj = pd.to_numeric(sources[bmaj_col], errors="coerce").to_numpy(dtype=float)
+    else:
+        bmaj = np.full(len(sources), np.nan, dtype=float)
+    finite_bmaj = bmaj[np.isfinite(bmaj) & (bmaj > 0.0)]
+    med_bmaj = float(np.median(finite_bmaj)) if finite_bmaj.size else pix_deg
+
+    for i in range(len(sources)):
+        if not (np.isfinite(ra[i]) and np.isfinite(dec[i])):
+            continue
+        r_row = float(bmaj[i]) if np.isfinite(bmaj[i]) and bmaj[i] > 0.0 else med_bmaj
+        r_deg = max(r_row * factor, pix_deg)
+        vec = hp.ang2vec(np.deg2rad(90.0 - dec[i]), np.deg2rad(ra[i]))
+        pix = hp.query_disc(nside_i, vec, np.deg2rad(r_deg), nest=nest_b)
+        invalid[pix] = True
+    return invalid
+
+
+def combine_invalid_masks(*masks: np.ndarray) -> np.ndarray:
+    """Logical OR of boolean invalid masks (same length)."""
+    if not masks:
+        msg = "pass at least one mask"
+        raise ValueError(msg)
+    out = np.asarray(masks[0], dtype=bool).copy()
+    for m in masks[1:]:
+        arr = np.asarray(m, dtype=bool)
+        if arr.shape != out.shape:
+            msg = f"mask shape {arr.shape} != {out.shape}"
+            raise ValueError(msg)
+        out |= arr
+    return out
+
+
+def blank_healpix_map(
+    m: np.ndarray,
+    invalid: np.ndarray,
+    *,
+    fill: float = np.nan,
+) -> np.ndarray:
+    """Return a copy of *m* with *invalid* pixels set to *fill* (default NaN)."""
+    out = np.asarray(m, dtype=float).copy()
+    mask = np.asarray(invalid, dtype=bool)
+    if mask.shape != out.shape:
+        msg = f"invalid shape {mask.shape} != map shape {out.shape}"
+        raise ValueError(msg)
+    out[mask] = fill
+    return out
+
+
+def source_blank_mask(
+    nside: int,
+    nest: bool,
+    sources: pd.DataFrame,
+    *,
+    peak_blank_jy: float = 2.0,
+    blank_bmaj_factor: float = 1.0,
+    artifact_peak_jy: float = 100.0,
+    artifact_radius_deg: float = 5.0,
+    peak_col: str = "Peak_flux",
+    bmaj_col: str = "BMAJ",
+) -> tuple[np.ndarray, dict[str, float | int]]:
+    """Two-layer catalog blank: compact BMAJ discs + fixed artifact zones.
+
+    **Compact layer** — discs of radius ``blank_bmaj_factor × BMAJ`` around
+    sources with ``Peak_flux ≥ peak_blank_jy`` (experiment defaults 2 Jy /
+    ``1×BMAJ``).
+
+    **Artifact layer** — discs of radius ``artifact_radius_deg`` around
+    sources with ``Peak_flux ≥ artifact_peak_jy`` (defaults 100 Jy / 5°).
+
+    Layers are OR'd. Summary counts unique invalid pixels after the union
+    (overlaps are not double-counted in ``n_invalid_*`` pixel fractions).
+
+    Parameters
+    ----------
+    nside, nest
+        Target HEALPix grid.
+    sources
+        Band-native catalog (typically LST-merged) with ``RA``, ``DEC``,
+        *peak_col*, and *bmaj_col* for the compact layer.
+    peak_blank_jy, blank_bmaj_factor
+        Compact blank threshold and beam-radius factor.
+    artifact_peak_jy, artifact_radius_deg
+        Artifact-zone Peak cut and fixed radius (degrees).
+    peak_col, bmaj_col
+        Flux / beam column names.
+
+    Returns
+    -------
+    invalid : ndarray of bool
+        Combined blank mask (``True`` = blank).
+    summary : dict
+        Source counts, skipped rows, and fractional sky coverage per layer.
+    """
+    hp = _require_healpy()
+    nside_i = int(nside)
+    nest_b = bool(nest)
+    npix = hp.nside2npix(nside_i)
+    empty = np.zeros(npix, dtype=bool)
+    summary: dict[str, float | int] = {
+        "n_sources_total": 0 if sources is None else int(len(sources)),
+        "n_compact": 0,
+        "n_artifact": 0,
+        "n_skipped_position": 0,
+        "n_skipped_bmaj": 0,
+        "frac_compact": 0.0,
+        "frac_artifact": 0.0,
+        "frac_combined": 0.0,
+        "peak_blank_jy": float(peak_blank_jy),
+        "blank_bmaj_factor": float(blank_bmaj_factor),
+        "artifact_peak_jy": float(artifact_peak_jy),
+        "artifact_radius_deg": float(artifact_radius_deg),
+    }
+    if sources is None or sources.empty:
+        return empty, summary
+    if peak_col not in sources.columns:
+        msg = f"sources missing peak column {peak_col!r}"
+        raise KeyError(msg)
+
+    peak = pd.to_numeric(sources[peak_col], errors="coerce")
+    ra = pd.to_numeric(sources["RA"], errors="coerce") if "RA" in sources.columns else None
+    dec = pd.to_numeric(sources["DEC"], errors="coerce") if "DEC" in sources.columns else None
+    if ra is None or dec is None:
+        msg = "sources need RA and DEC columns"
+        raise ValueError(msg)
+    pos_ok = np.isfinite(ra.to_numpy(dtype=float)) & np.isfinite(dec.to_numpy(dtype=float))
+    summary["n_skipped_position"] = int((~pos_ok).sum())
+
+    compact_sel = sources.loc[pos_ok & (peak >= float(peak_blank_jy))].copy()
+    artifact_sel = sources.loc[pos_ok & (peak >= float(artifact_peak_jy))].copy()
+    summary["n_compact"] = int(len(compact_sel))
+    summary["n_artifact"] = int(len(artifact_sel))
+
+    if bmaj_col in compact_sel.columns and not compact_sel.empty:
+        bmaj = pd.to_numeric(compact_sel[bmaj_col], errors="coerce")
+        summary["n_skipped_bmaj"] = int((~np.isfinite(bmaj) | (bmaj <= 0)).sum())
+
+    compact_invalid = (
+        catalog_disc_mask(
+            nside_i,
+            nest_b,
+            compact_sel,
+            bmaj_factor=float(blank_bmaj_factor),
+            bmaj_col=bmaj_col,
+        )
+        if not compact_sel.empty and float(blank_bmaj_factor) > 0.0
+        else empty.copy()
+    )
+    artifact_invalid = (
+        catalog_disc_mask(
+            nside_i,
+            nest_b,
+            artifact_sel,
+            radius_deg=float(artifact_radius_deg),
+        )
+        if not artifact_sel.empty and float(artifact_radius_deg) > 0.0
+        else empty.copy()
+    )
+    combined = combine_invalid_masks(compact_invalid, artifact_invalid)
+    summary["frac_compact"] = float(compact_invalid.mean())
+    summary["frac_artifact"] = float(artifact_invalid.mean())
+    summary["frac_combined"] = float(combined.mean())
+    return combined, summary
