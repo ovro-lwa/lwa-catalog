@@ -203,6 +203,18 @@ MILLIQUAS_DEFAULT_PATH: Path = REFERENCE_CATALOGS_DIR / "milliquas.dat"
 # Typical optical centroid uncertainty (Gaia/SDSS/Pan-STARRS; 1σ, arcsec).
 MILLIQUAS_POSITION_ERROR_DEFAULT_ARCSEC: float = 1.0
 
+# UNVEIL: UNIONS optical IDs for VLASS Epoch 2 (Zhong et al. 2025, ApJS 281, 22).
+# Zenodo 15863123 CSV (survey-suffixed columns); optional Parquet cache beside it.
+UNVEIL_DEFAULT_PATH: Path = (
+    REFERENCE_CATALOGS_DIR / "unveil" / "unveil_radio_galaxy_catalog.csv"
+)
+# Fallback VLASS localization when E_RA_vlass / E_DEC_vlass are missing (arcsec).
+UNVEIL_POSITION_ERROR_DEFAULT_ARCSEC: float = VLASS_BMAJ_ARCSEC
+# Zhong et al. §IV RLAGN luminosity cut (W Hz^-1 at 1.4 GHz).
+UNVEIL_RLAGN_LUMINOSITY_1P4_THRESH: float = 1.0e24
+# Catalog ``r_obs`` stores log10(R); radio-loud when R > 10 ⇒ r_obs > 1.
+UNVEIL_RADIO_LOUD_R_OBS_THRESH: float = 1.0
+
 # NED Local Volume Sample (Cook et al. 2023; latest FITS from NED-LVS page).
 NEDLVS_DEFAULT_PATH: Path = REFERENCE_CATALOGS_DIR / "NEDLVS_current.fits"
 NEDLVS_DEFAULT_MAX_REDSHIFT: float = 0.2

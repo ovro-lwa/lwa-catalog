@@ -16,7 +16,7 @@
 | `metacatalog_vlssr_qa.ipynb` | VLSSR cross-match QA — Blue completeness, over-split, multiplicity diagnostics |
 | `metacatalog_spectral_modeling.ipynb` | Post-hoc Taylor spectral fits — BIC model selection, SED diagnostics; `FLUX_SCALE="auto"` fits calibrated `*_cal` LWA fluxes on FEATHER3 trees (all bands or none) |
 | `metacatalog_nedlvs_crossmatch.ipynb` | NED-LVS cross-match — galaxy host association, recovery vs distance |
-| `optical_crossmatch.ipynb` | Optical cross-match — NED-LVS hosts + MilliQUAS → `metacatalog_associations.parquet` |
+| `optical_crossmatch.ipynb` | Optical cross-match — NED-LVS hosts + MilliQUAS + UNVEIL → `metacatalog_associations.parquet` |
 | `radio_crossmatch.ipynb` | Radio survey attach (VLSSR/NVSS/RACS mid·low2·high/VLASS/LoDeSS/GLEAM) → `metacatalog_spectral.parquet` + unique associations; PSF cascade then LoDeSS attach-only; download RACS with `python -m lwa_catalog.analyze.racs download --out /fast/claw/catalogs/racs`; LWA-vs-survey flux QA uses calibrated `Total_flux_cal_*` on FEATHER3 trees (`LWA_FLUX_SCALE`) |
 | `xray_crossmatch.ipynb` | eRASS:3 / Freund / Xu / 2RXS → `metacatalog_associations.parquet`; in-memory pie + eRASS/LWA HiPS sky QA |
 | `metacatalog_classifications.ipynb` | Harmonize associations, flag conflicts, class pies / stacked bars |

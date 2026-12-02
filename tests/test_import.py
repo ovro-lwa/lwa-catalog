@@ -385,6 +385,35 @@ def test_analyze_milliquas_exports() -> None:
     assert "Q" in MILLIQUAS_CLASS_LABELS
 
 
+def test_analyze_unveil_exports() -> None:
+    from lwa_catalog.analyze import (
+        ASSOCIATION_SPEC_UNVEIL,
+        UNVEIL_REFERENCE_RADIUS_LOCALIZATION,
+        UnveilMatchConfig,
+        UnveilMatchResult,
+        derive_unveil_class_primary,
+        harmonize_class_native,
+        load_unveil_catalog,
+        match_catalog_to_unveil,
+        select_unique_unveil_matches,
+        select_unique_vlass_lwa_rows,
+        summarize_unveil_match,
+    )
+
+    assert callable(load_unveil_catalog)
+    assert callable(match_catalog_to_unveil)
+    assert callable(derive_unveil_class_primary)
+    assert callable(select_unique_vlass_lwa_rows)
+    assert callable(select_unique_unveil_matches)
+    assert callable(summarize_unveil_match)
+    assert UnveilMatchConfig().require_unique_vlass is True
+    assert hasattr(UnveilMatchResult, "__dataclass_fields__")
+    assert UNVEIL_REFERENCE_RADIUS_LOCALIZATION.mode == "localization"
+    assert ASSOCIATION_SPEC_UNVEIL.catalog == "UNVEIL"
+    assert harmonize_class_native("UNVEIL", "agn") == "agn"
+    assert harmonize_class_native("UNVEIL", "galaxy") == "galaxy"
+
+
 def test_analyze_vlass_exports() -> None:
     from lwa_catalog.analyze import (
         VlassMatchConfig,

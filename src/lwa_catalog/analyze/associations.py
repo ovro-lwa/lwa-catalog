@@ -90,6 +90,9 @@ class CatalogAssociationSpec:
     class_fallback_columns: tuple[str, ...] = ()
     class_detail_column: str | None = None
     id_fallback_columns: tuple[str, ...] = ()
+    # Optional footprint columns for stored association positions (default RA/DEC).
+    ref_ra_column: str = "RA"
+    ref_dec_column: str = "DEC"
 
 
 # Specs used by crossmatch notebooks (stable ``catalog`` ids).
@@ -108,6 +111,16 @@ ASSOCIATION_SPEC_NEDLVS = CatalogAssociationSpec(
     positions_col="nedlvs_positions",
     n_col="n_nedlvs",
     class_column="objtype",
+)
+ASSOCIATION_SPEC_UNVEIL = CatalogAssociationSpec(
+    catalog="UNVEIL",
+    id_column="Component_name_vlass",
+    positions_col="unveil_positions",
+    n_col="n_unveil",
+    class_column="class_primary",
+    # Match on VLASS2 RA/DEC; store UNIONS optical host in associations.
+    ref_ra_column="ALPHA_J2000_unions",
+    ref_dec_column="DELTA_J2000_unions",
 )
 ASSOCIATION_SPEC_ERASS3 = CatalogAssociationSpec(
     catalog="eRASS3",
@@ -278,8 +291,11 @@ def association_rows_from_match(
         hit = fp.iloc[pos]
         meta_ra = float(pd.to_numeric(flag.get("RA"), errors="coerce"))
         meta_dec = float(pd.to_numeric(flag.get("DEC"), errors="coerce"))
-        ref_ra = float(pd.to_numeric(hit.get("RA"), errors="coerce"))
-        ref_dec = float(pd.to_numeric(hit.get("DEC"), errors="coerce"))
+        ref_ra = float(pd.to_numeric(hit.get(spec.ref_ra_column), errors="coerce"))
+        ref_dec = float(pd.to_numeric(hit.get(spec.ref_dec_column), errors="coerce"))
+        if not (np.isfinite(ref_ra) and np.isfinite(ref_dec)):
+            ref_ra = float(pd.to_numeric(hit.get("RA"), errors="coerce"))
+            ref_dec = float(pd.to_numeric(hit.get("DEC"), errors="coerce"))
         class_native = _class_native_from_hit(hit, spec)
         row: dict[str, Any] = {
             "meta_id": int(flag["meta_id"]),
@@ -495,6 +511,14 @@ def harmonize_class_native(catalog: str, class_native: str) -> str:
         if primary in {"Q", "A", "B", "K", "N"}:
             return "agn"
         return HARMONIZED_CLASS_MAP.get(native, "unknown")
+    if cat == "UNVEIL":
+        # RLAGN-derived class_primary from Zhong et al. 2025 §IV.
+        key = native.strip().lower()
+        if key == "agn":
+            return "agn"
+        if key == "galaxy":
+            return "galaxy"
+        return "galaxy" if native in {"", "UNVEIL"} else HARMONIZED_CLASS_MAP.get(native, "unknown")
     if cat == "RFC":
         # NED ``type`` from rfc_*_cross_match.txt (blank → compact VLBI / radio).
         if native in {"", "RFC"}:

@@ -30,6 +30,7 @@ from lwa_catalog.constants import (
     RXGCC_DEFAULT_EXTENT_ARCMIN,
     TEVCAT_DEFAULT_EXTENT_ARCMIN,
     TWORXS_POSITION_ERROR_DEFAULT_ARCSEC,
+    UNVEIL_POSITION_ERROR_DEFAULT_ARCSEC,
     VLASS_BMAJ_ARCSEC,
     VLSSR_BMAJ_ARCSEC,
     VLSSR_POSITION_ERROR_ARCSEC,
@@ -187,6 +188,11 @@ TEVCAT_REFERENCE_RADIUS_FIXED = CrossmatchRadiusSpec(
 MILLIQUAS_REFERENCE_RADIUS_FIXED = CrossmatchRadiusSpec(
     mode="fixed",
     fixed_arcsec=MILLIQUAS_POSITION_ERROR_DEFAULT_ARCSEC,
+)
+# UNVEIL VLASS2 side: per-row E_RA/E_DEC (deg) with VLASS-beam fallback.
+UNVEIL_REFERENCE_RADIUS_LOCALIZATION = CrossmatchRadiusSpec(
+    mode="localization",
+    default_arcsec=UNVEIL_POSITION_ERROR_DEFAULT_ARCSEC,
 )
 # NED-LVS: LWA side uses Nσ localization (cascaded match_sigma / E_RA/E_DEC);
 # reference side is a fixed NED catalog position uncertainty. Galaxy size is
