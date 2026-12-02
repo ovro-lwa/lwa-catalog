@@ -369,6 +369,7 @@ External catalogs live under `REFERENCE_CATALOGS_DIR = Path("/fast/claw/catalogs
 | eRASS:3 | X-ray | `POS_ERR` (~1–12″) | `eRASSc3_Main_LS10_Public_*.fits` |
 | NED-LVS | hosts | position+diameter | `NEDLVS_current.fits` |
 | MilliQUAS | optical AGN | fixed 1″ | `milliquas.dat` (FITS) |
+| DES redMaPPer | optical clusters | angular `R_λ` (~3′) | `redmapper/redmapper_y1a1_public_v6.4_catalog.fits` |
 
 **Match radii.** Radio, X-ray, and optical QA matchers share
 `CrossmatchRadiusSpec` (`lwa_radius` / `reference_radius`) and
@@ -630,10 +631,10 @@ notebooks in `notebooks/README.md` (that file currently lags: it omits
 | `metacatalog_vlssr_qa.ipynb` | Blue completeness, over-split, multiplicity |
 | `metacatalog_spectral_modeling.ipynb` | Prefer radio spectral product or create it; Taylor SED (LWA ± surveys); `FLUX_SCALE="auto"` |
 | `radio_crossmatch.ipynb` | Optional: quality-filter fusion, attach VLSSR/NVSS/RACS(mid/low2/high)/VLASS/LoDeSS/GLEAM → `metacatalog_spectral.parquet` + unique associations; PSF cascade VLSSR→NVSS→RACS→VLASS (LoDeSS attach-only); RFC position QA + NED-type classification associations; LWA flux QA uses `Total_flux_cal_*` when calibrated; RACS via `python -m lwa_catalog.analyze.racs download` |
-| `optical_crossmatch.ipynb` | NED-LVS + MilliQUAS → unique rows in `metacatalog_associations.parquet` |
+| `optical_crossmatch.ipynb` | NED-LVS + MilliQUAS + DES redMaPPer → unique rows in `metacatalog_associations.parquet` |
 | `xray_crossmatch.ipynb` | eRASS:3 / Freund / Xu / 2RXS → associations; in-memory class pie + sky QA |
 | `metacatalog_classifications.ipynb` | Harmonize associations, flag conflicts, class pies / stacked bars |
-| `galaxy_spectral_analysis.ipynb` | Read-only `class_harmonized == "galaxy"` study: stored-fit distribution, subband drop-outs / per-telescope residuals, two-point α pairs, LWA-only turnover ν_p, SSA/FFA comparison, USS tiers (helpers local; writes nothing) |
+| `galaxy_spectral_analysis.ipynb` | Read-only `class_harmonized == "galaxy"` study: stored-fit distribution, subband drop-outs / per-telescope residuals; UNIONS/UNVEIL interactive α_high vs α_low + SED; NED-LVS radio–SFR by selection (all / SFG / NED-LVS-only / UNIONS vs Gürkan+18) + SFG broken PL / mass, thermal-flattening α(LWA→150), radio excess by α-plane quadrant (helpers local; writes nothing) |
 | `metacatalog_nedlvs_crossmatch.ipynb` | Legacy NED-LVS notebook name; prefer `optical_crossmatch.ipynb` |
 | `target_samples.ipynb` | Class samples for the query browser |
 

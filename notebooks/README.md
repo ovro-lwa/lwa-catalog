@@ -7,6 +7,7 @@
 | `ovro_lwa_mosaic_detect.ipynb` | Coadd hourly Full-band FITS to one SIN mosaic → PyBDSF → compare to LST-merged catalog |
 | `ovro_lwa_healpix_tile_detect.ipynb` | HEALPix (`nside=2048`) → nested TAN tiles → residual-chained 3-tier PyBDSF / C3; hourly `coadd_fits` **or** `USE_PREBUILT_HEALPIX` mosaic dirs (`*MHz/I/healpix/`, prefer `ssub-rst8`) rewritten as MAP+WEIGHT under `OUTPUT_DIR` (beam/`RESTFRQ` from mosaic Primary); `(α,κ)` from `beam_scale.json`; attach BPA=90°; on FEATHER3 mosaics (`CALIBRATE_FEATHER_PHOTOMETRY`) calibrates every LST band with pbmap/psfmap/pkcorr + joint `k(δ, ν)` → `Peak_flux_cal`/`Total_flux_cal` and `PHOTOMETRY` in `beam_scale.json`; fuse tile-merged LST (forced fill is in reliability) |
 | `ovro_lwa_healpix_36mhz_map_compare.ipynb` | 36 MHz only: tile-detect xhall Galactic-masked HEALPix vs current coadd; toggle HiPS + catalogs (no fusion) |
+| `ovro_lwa_diffuse_source_blank.ipynb` | Point-source blank HEALPix coadds for 1–10° diffuse work: compact Peak/BMAJ discs + tunable artifact zones (`ARTIFACT_PEAK_JY` / `ARTIFACT_RADIUS_DEG`); writes `healpix_blanked_*` / keep-mask FITS (+ optional HiPS) and Eastwood-style \(C_\ell\) QA |
 | `beam_alpha_kappa_probe.ipynb` | Fast size-only `(α, κ)` prior on Dec-ladder probe tiles (`α=1` detect, no VLSSR) → `beam_scale.json` for full-sky detect; not needed for FEATHER3 photometry (sets the association radius only) |
 | `beam_alpha_kappa_estimate.ipynb` | FEATHER3 photometry validation: `Ω_fit/Ω_eff` vs joint `k` model and calibrated Total/Peak by Dec; GLEAM/VLSSR raw vs calibrated ratios by Dec/RA; optional `(α, κ)` re-estimate for non-FEATHER trees (`RUN_ALPHA_KAPPA`) |
 | `beam_alpha_bootstrap.ipynb` | Scalar VLSSR-anchored + neighbor Total/Peak α → `beam_alpha_by_band.parquet` |
@@ -16,11 +17,11 @@
 | `metacatalog_vlssr_qa.ipynb` | VLSSR cross-match QA — Blue completeness, over-split, multiplicity diagnostics |
 | `metacatalog_spectral_modeling.ipynb` | Post-hoc Taylor spectral fits — BIC model selection, SED diagnostics; `FLUX_SCALE="auto"` fits calibrated `*_cal` LWA fluxes on FEATHER3 trees (all bands or none) |
 | `metacatalog_nedlvs_crossmatch.ipynb` | NED-LVS cross-match — galaxy host association, recovery vs distance |
-| `optical_crossmatch.ipynb` | Optical cross-match — NED-LVS hosts + MilliQUAS + UNVEIL → `metacatalog_associations.parquet` |
+| `optical_crossmatch.ipynb` | Optical cross-match — NED-LVS hosts + MilliQUAS + DES redMaPPer clusters + UNVEIL → `metacatalog_associations.parquet` |
 | `radio_crossmatch.ipynb` | Radio survey attach (VLSSR/NVSS/RACS mid·low2·high/VLASS/LoDeSS/GLEAM) → `metacatalog_spectral.parquet` + unique associations; PSF cascade then LoDeSS attach-only; download RACS with `python -m lwa_catalog.analyze.racs download --out /fast/claw/catalogs/racs`; LWA-vs-survey flux QA uses calibrated `Total_flux_cal_*` on FEATHER3 trees (`LWA_FLUX_SCALE`) |
 | `xray_crossmatch.ipynb` | eRASS:3 / Freund / Xu / 2RXS → `metacatalog_associations.parquet`; in-memory pie + eRASS/LWA HiPS sky QA |
 | `metacatalog_classifications.ipynb` | Harmonize associations, flag conflicts, class pies / stacked bars |
-| `galaxy_spectral_analysis.ipynb` | Read-only analysis of `class_harmonized == "galaxy"` rows: stored Taylor-model distribution vs parent, subband drop-outs / dips, per-telescope fit residuals, two-point α matrix + colour–colour, in-band turnover ν_p, SSA vs FFA model comparison, USS candidates |
+| `galaxy_spectral_analysis.ipynb` | Read-only `class_harmonized == "galaxy"` analysis: stored-fit distribution, reliability QA; UNIONS/UNVEIL α_high vs α_low + SED; NED-LVS radio–SFR law by galaxy selection plus SFG broken-PL / mass scaling, thermal-flattening test, radio excess by spectral-shape quadrant |
 | `target_samples.ipynb` | Class samples (galaxies, clusters, giant radio sources, peaked-spectrum, SNRs, pulsars, PWNe, XRBs, X-ray/optical) for `metacatalog_query.ipynb` |
 
 ## Catalog storage
@@ -38,6 +39,8 @@ Catalogs are written and read as **Apache Parquet** through `lwa_catalog`:
 | Per-band beam α (re-detect input) | `beam_alpha_by_band.parquet` |
 | BEAM_SCALE documentation | `beam_scale.json` |
 | Residual HEALPix MAP (QA; optional) | `healpix_residual_{band}_nside*.fits` |
+| Point-source-blanked MAP+WEIGHT | `healpix_blanked_{band}_nside*.fits` |
+| Blank keep mask (1=keep) | `healpix_blank_mask_{band}_nside*.fits` |
 | PyBDSF background MAP | `healpix_background_{band}_nside*.fits` |
 
 Pipeline: reliability stamps `quality_flag` on `metacatalog.parquet` → optional

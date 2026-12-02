@@ -45,6 +45,7 @@ HARMONIZED_CLASS_MAP: dict[str, str] = {
     "NEDLVS": "galaxy",
     "G": "galaxy",
     "Xu2022": "cluster",
+    "RedMaPPer": "cluster",
     "2RXS": "xray",
     "eRASS3": "xray",
     "TeVCat": "tev",
@@ -143,6 +144,14 @@ ASSOCIATION_SPEC_XU2022 = CatalogAssociationSpec(
     positions_col="xu2022_positions",
     n_col="n_xu2022",
     class_column="Class",
+)
+ASSOCIATION_SPEC_REDMAPPER = CatalogAssociationSpec(
+    catalog="RedMaPPer",
+    id_column="NAME",
+    positions_col="redmapper_positions",
+    n_col="n_redmapper",
+    class_column="class_native",
+    id_fallback_columns=("ID",),
 )
 ASSOCIATION_SPEC_TWORXS = CatalogAssociationSpec(
     catalog="2RXS",
@@ -475,6 +484,8 @@ def harmonize_class_native(catalog: str, class_native: str) -> str:
     if cat == "Freund2022":
         return "star"
     if cat == "Xu2022":
+        return "cluster"
+    if cat == "RedMaPPer":
         return "cluster"
     if cat == "2RXS":
         return "xray"

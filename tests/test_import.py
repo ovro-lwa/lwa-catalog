@@ -286,6 +286,32 @@ def test_analyze_xu2022_exports() -> None:
     assert RXGCC_REFERENCE_RADIUS_BEAM.mode == "beam"
 
 
+def test_analyze_redmapper_exports() -> None:
+    from lwa_catalog.analyze import (
+        ASSOCIATION_SPEC_REDMAPPER,
+        REDMAPPER_REFERENCE_RADIUS_BEAM,
+        RedmapperMatchConfig,
+        RedmapperMatchResult,
+        download_redmapper_catalog,
+        filter_redmapper_footprint,
+        harmonize_class_native,
+        load_redmapper_catalog,
+        match_catalog_to_redmapper,
+        summarize_redmapper_match,
+    )
+
+    assert callable(load_redmapper_catalog)
+    assert callable(match_catalog_to_redmapper)
+    assert callable(filter_redmapper_footprint)
+    assert callable(download_redmapper_catalog)
+    assert callable(summarize_redmapper_match)
+    assert RedmapperMatchConfig().target == "metacatalog"
+    assert hasattr(RedmapperMatchResult, "__dataclass_fields__")
+    assert REDMAPPER_REFERENCE_RADIUS_BEAM.mode == "beam"
+    assert ASSOCIATION_SPEC_REDMAPPER.catalog == "RedMaPPer"
+    assert harmonize_class_native("RedMaPPer", "cluster") == "cluster"
+
+
 def test_analyze_tworxs_exports() -> None:
     from lwa_catalog.analyze import (
         TWORXS_REFERENCE_RADIUS_LOCALIZATION,
@@ -489,7 +515,10 @@ def test_analyze_band_merge_trace_exports() -> None:
     from lwa_catalog.analyze import (
         HealpixMapCache,
         band_merge_offsets,
+        blank_healpix_map,
+        catalog_disc_mask,
         catalog_with_peak_from_total_flux,
+        combine_invalid_masks,
         confused_bands,
         healpix_coadd_path,
         healpix_cutout,
@@ -498,6 +527,7 @@ def test_analyze_band_merge_trace_exports() -> None:
         plot_band_cutouts,
         plot_band_flux_vs_frequency,
         plot_band_position_offsets,
+        source_blank_mask,
         tan_cutout_header,
     )
 
@@ -505,12 +535,16 @@ def test_analyze_band_merge_trace_exports() -> None:
     assert callable(confused_bands)
     assert callable(plot_band_flux_vs_frequency)
     assert callable(plot_band_position_offsets)
+    assert callable(blank_healpix_map)
+    assert callable(catalog_disc_mask)
     assert callable(catalog_with_peak_from_total_flux)
+    assert callable(combine_invalid_masks)
     assert callable(healpix_coadd_path)
     assert callable(healpix_cutout)
     assert callable(lst_merged_catalog_for_healpix)
     assert callable(peak_jy_beam_from_total_flux)
     assert callable(plot_band_cutouts)
+    assert callable(source_blank_mask)
     assert callable(tan_cutout_header)
     assert HealpixMapCache is not None
 

@@ -181,6 +181,23 @@ RXGCC_DEFAULT_PATH: Path = REFERENCE_CATALOGS_DIR / "xu2022table3.dat"
 # Fallback angular extent when R500* / Ext are missing (~catalog R500* median).
 RXGCC_DEFAULT_EXTENT_ARCMIN: float = 9.0
 
+# DES Y1 public redMaPPer optical galaxy clusters (Rykoff et al. 2016; v6.4).
+# Download once:
+#   python -c "from lwa_catalog.analyze import download_redmapper_catalog; download_redmapper_catalog()"
+# or:
+#   curl -L -o /fast/claw/catalogs/redmapper/redmapper_y1a1_public_v6.4_catalog.fits.gz \
+#     https://desdr-server.ncsa.illinois.edu/despublic/y1a1_files/redmapper/redmapper_y1a1_public_v6.4_catalog.fits.gz
+#   gunzip -f /fast/claw/catalogs/redmapper/redmapper_y1a1_public_v6.4_catalog.fits.gz
+REDMAPPER_DOWNLOAD_URL: str = (
+    "https://desdr-server.ncsa.illinois.edu/despublic/y1a1_files/redmapper/"
+    "redmapper_y1a1_public_v6.4_catalog.fits.gz"
+)
+REDMAPPER_DEFAULT_PATH: Path = (
+    REFERENCE_CATALOGS_DIR / "redmapper" / "redmapper_y1a1_public_v6.4_catalog.fits"
+)
+# Fallback angular R_λ when photo-z / richness cannot form a size (~catalog median).
+REDMAPPER_DEFAULT_EXTENT_ARCMIN: float = 3.0
+
 # Boller et al. 2016 2RXS compact source catalog (VizieR J/A+A/588/A103).
 # CDS ASCII ``cat2rxs.dat`` (``.dat.gz`` also accepted by the loader).
 TWORXS_DEFAULT_PATH: Path = REFERENCE_CATALOGS_DIR / "cat2rxs.dat"

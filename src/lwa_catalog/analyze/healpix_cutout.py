@@ -19,6 +19,8 @@ from astropy.wcs import WCS
 __all__ = [
     "HealpixMapCache",
     "cutout_grid_shape",
+    "healpix_blank_mask_path",
+    "healpix_blanked_path",
     "healpix_coadd_path",
     "healpix_residual_path",
     "healpix_cutout",
@@ -47,6 +49,16 @@ def healpix_coadd_path(root: Path | str, band: str, *, nside: int) -> Path:
 def healpix_residual_path(root: Path | str, band: str, *, nside: int) -> Path:
     """Residual MAP FITS path (``obs − GAUL``) for stage-3 re-detect."""
     return Path(root) / f"healpix_residual_{band}_nside{int(nside)}.fits"
+
+
+def healpix_blanked_path(root: Path | str, band: str, *, nside: int) -> Path:
+    """Point-source-blanked coadd MAP+WEIGHT path for diffuse / filament work."""
+    return Path(root) / f"healpix_blanked_{band}_nside{int(nside)}.fits"
+
+
+def healpix_blank_mask_path(root: Path | str, band: str, *, nside: int) -> Path:
+    """Binary keep-mask FITS (1=keep) companion to :func:`healpix_blanked_path`."""
+    return Path(root) / f"healpix_blank_mask_{band}_nside{int(nside)}.fits"
 
 
 def healpix_background_path(root: Path | str, band: str, *, nside: int) -> Path:

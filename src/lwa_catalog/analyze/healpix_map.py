@@ -1,4 +1,14 @@
-"""Catalog → HEALPix map helpers, with HiPS export via ``lwa-healpix``."""
+"""Catalog → HEALPix map helpers, with HiPS export via ``lwa-healpix``.
+
+Also provides **point-source blanking** for diffuse / filament work:
+
+* :func:`catalog_disc_mask` — fixed-radius or ``BMAJ``-scaled circular discs
+* :func:`source_blank_mask` — compact Peak/BMAJ layer OR'd with artifact zones
+  (defaults ``Peak≥2`` Jy × ``1×BMAJ`` and ``Peak≥100`` Jy × ``5°``)
+* :func:`blank_healpix_map` — set invalid pixels to NaN (or another fill)
+
+See ``notebooks/ovro_lwa_diffuse_source_blank.ipynb``.
+"""
 
 from __future__ import annotations
 

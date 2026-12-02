@@ -26,6 +26,7 @@ from lwa_catalog.constants import (
     NVSS_POSITION_ERROR_DEFAULT_ARCSEC,
     RACS_BMAJ_ARCSEC,
     RACS_POSITION_ERROR_DEFAULT_ARCSEC,
+    REDMAPPER_DEFAULT_EXTENT_ARCMIN,
     RFC_POSITION_ERROR_DEFAULT_ARCSEC,
     RXGCC_DEFAULT_EXTENT_ARCMIN,
     TEVCAT_DEFAULT_EXTENT_ARCMIN,
@@ -175,6 +176,11 @@ FREUND2022_REFERENCE_RADIUS_LOCALIZATION = CrossmatchRadiusSpec(
 RXGCC_REFERENCE_RADIUS_BEAM = CrossmatchRadiusSpec(
     mode="beam",
     default_arcsec=RXGCC_DEFAULT_EXTENT_ARCMIN * 60.0,
+)
+# DES redMaPPer clusters: per-row BMAJ from angular R_λ (arcmin → deg on load).
+REDMAPPER_REFERENCE_RADIUS_BEAM = CrossmatchRadiusSpec(
+    mode="beam",
+    default_arcsec=REDMAPPER_DEFAULT_EXTENT_ARCMIN * 60.0,
 )
 TWORXS_REFERENCE_RADIUS_LOCALIZATION = CrossmatchRadiusSpec(
     mode="localization",
