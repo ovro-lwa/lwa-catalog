@@ -14,6 +14,7 @@
 | `metacatalog_sky_view.ipynb` | Load quality metacatalog and explore on the sky |
 | `metacatalog_query.ipynb` | Browse all Parquet catalogs, sortable table, nearest-source coordinate query |
 | `metacatalog_reliability.ipynb` | `quality_flag` / HiPS / subsets; optional cross-band forced fill (`ENABLE_CROSSBAND_FORCED_FILL`) then re-fuse before flags; re-applies stored FEATHER3 `PHOTOMETRY` to rewritten LST tables |
+| `metacatalog_summary.ipynb` | Post-reliability summary notebook: per-band calibrated flux/beam histograms and stage-count flow charts (including optional Sankey) |
 | `metacatalog_vlssr_qa.ipynb` | VLSSR cross-match QA — Blue completeness, over-split, multiplicity diagnostics |
 | `metacatalog_spectral_modeling.ipynb` | Post-hoc Taylor spectral fits — BIC model selection, SED diagnostics; `FLUX_SCALE="auto"` fits calibrated `*_cal` LWA fluxes on FEATHER3 trees (all bands or none) |
 | `metacatalog_nedlvs_crossmatch.ipynb` | NED-LVS cross-match — galaxy host association, recovery vs distance |
@@ -22,6 +23,7 @@
 | `xray_crossmatch.ipynb` | eRASS:3 / Freund / Xu / 2RXS → `metacatalog_associations.parquet`; in-memory pie + eRASS/LWA HiPS sky QA |
 | `metacatalog_classifications.ipynb` | Harmonize associations, flag conflicts, class pies / stacked bars |
 | `galaxy_spectral_analysis.ipynb` | Read-only `class_harmonized == "galaxy"` analysis: stored-fit distribution, reliability QA; all-source α_high vs α_low plane coloured by class + SED; NED-LVS radio–SFR law by galaxy selection plus SFG broken-PL / mass scaling, thermal-flattening test, radio excess by spectral-shape quadrant |
+| `cluster_spectral_analysis.ipynb` | Read-only `class_harmonized == "cluster"` scaffold: sample + flux cube; interactive α_high vs α_low plane coloured by class + SED (`alpha_sed_panel`, defaults to galaxy cluster) |
 | `target_samples.ipynb` | Class samples (galaxies, clusters, giant radio sources, peaked-spectrum, SNRs, pulsars, PWNe, XRBs, X-ray/optical) for `metacatalog_query.ipynb` |
 
 ## Catalog storage
