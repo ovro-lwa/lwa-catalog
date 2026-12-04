@@ -10,6 +10,7 @@ from lwa_catalog.analyze.associations import (
     ASSOCIATION_SPEC_FREUND2022,
     ASSOCIATION_SPEC_MILLIQUAS,
     ASSOCIATION_SPEC_XU2022,
+    RADIO_ASSOCIATION_CATALOGS,
     CatalogAssociationSpec,
     association_rows_from_match,
     association_rows_from_survey_attach,
@@ -213,11 +214,11 @@ def test_harmonize_and_conflicts() -> None:
     assert harmonize_class_native("eRASS3", "-1") == "star"
     assert harmonize_class_native("eRASS3", "3") == "galaxy"
     assert harmonize_class_native("eRASS3", "blazar") == "agn"
-    assert harmonize_class_native("VLSSR", "VLSSR") == "radio"
+    assert harmonize_class_native("VLSSR", "VLSSR") == ""
     assert harmonize_class_native("NEDLVS", "G") == "galaxy"
     assert harmonize_class_native("RFC", "QSO") == "agn"
     assert harmonize_class_native("RFC", "G") == "galaxy"
-    assert harmonize_class_native("RFC", "") == "radio"
+    assert harmonize_class_native("RFC", "") == "unknown"
     assert harmonize_class_native("TeVCat", "HBL") == "agn"
     assert harmonize_class_native("TeVCat", "PWN") == "tev"
     assert harmonize_class_native("TeVCat", "UNID") == "tev"
@@ -235,11 +236,13 @@ def test_harmonize_and_conflicts() -> None:
         }
     )
     harm = harmonize_associations(assoc)
-    assert list(harm["class_harmonized"]) == ["star", "agn", "radio", "radio"]
+    assert list(harm["class_harmonized"]) == ["star", "agn", "", ""]
     flags = flag_association_conflicts(assoc)
     by_id = flags.set_index("meta_id")
     assert bool(by_id.loc[1, "conflict"]) is True
     assert bool(by_id.loc[2, "conflict"]) is False
+    assert by_id.loc[2, "harmonized_labels"] == ""
+    assert int(by_id.loc[2, "n_harmonized"]) == 0
     summary = summarize_classifications(assoc)
     assert summary["n_conflict_meta_ids"] == 1
     assert summary["n_associations"] == 4
@@ -260,11 +263,15 @@ def test_meta_ids_for_classes() -> None:
     )
     harm = harmonize_associations(assoc)
 
-    # meta_id 1 has star+agn; 2 is radio-only; 3 is star-only.
+    # meta_id 1 has star+agn; 2 is radio-survey-only (no physical class); 3 is star-only.
     assert list(meta_ids_for_classes(harm, "star")) == [1, 3]
     assert list(meta_ids_for_classes(harm, "star", exclusive=True)) == [3]
     assert list(meta_ids_for_classes(harm, "star", exclude_conflicts=True)) == [3]
-    assert list(meta_ids_for_classes(harm, ["radio"], exclusive=True)) == [2]
+    # Radio surveys are domain evidence, not a harmonized class — select by catalog.
+    is_radio = harm["catalog"].astype(str).isin(RADIO_ASSOCIATION_CATALOGS)
+    radio_meta = set(harm.loc[is_radio, "meta_id"].astype(int))
+    non_radio_meta = set(harm.loc[~is_radio, "meta_id"].astype(int))
+    assert sorted(radio_meta - non_radio_meta) == [2]
     assert list(
         meta_ids_for_classes(harm, "star", catalogs=("MilliQuas",))
     ) == [3]

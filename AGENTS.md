@@ -417,8 +417,9 @@ Photometric attach (`attach_radio_surveys_to_metacatalog` in
   cross-match table. QA + associations in `radio_crossmatch.ipynb`. Unique
   matches → `metacatalog_associations.parquet` via
   `association_rows_from_match` / `ASSOCIATION_SPEC_RFC` (`class_native` =
-  NED `type`; blank → harmonized `radio`). **Not** a photometric SED attach
-  band.
+  NED `type`; blank → harmonized `unknown`). **Not** a photometric SED attach
+  band. Radio-survey associations (VLSSR/NVSS/RACS/VLASS/LoDeSS/GLEAM) are
+  domain evidence only — `class_harmonized` is empty, not `radio`.
 - GLEAM load/match/attach lives in `analyze/gleam.py` (`load_gleam_catalog`,
   `match_catalog_to_gleam`, `attach_gleam_to_metacatalog`): Dec≤+30°
   footprint; match once then copy all 20 narrowband
@@ -634,7 +635,7 @@ notebooks in `notebooks/README.md` (that file currently lags: it omits
 | `optical_crossmatch.ipynb` | NED-LVS + MilliQUAS + DES redMaPPer → unique rows in `metacatalog_associations.parquet` |
 | `xray_crossmatch.ipynb` | eRASS:3 / Freund / Xu / 2RXS → associations; in-memory class pie + sky QA |
 | `metacatalog_classifications.ipynb` | Harmonize associations, flag conflicts, class pies / stacked bars |
-| `galaxy_spectral_analysis.ipynb` | Read-only `class_harmonized == "galaxy"` study: stored-fit distribution, subband drop-outs / per-telescope residuals; UNIONS/UNVEIL interactive α_high vs α_low + SED; NED-LVS radio–SFR by selection (all / SFG / NED-LVS-only / UNIONS vs Gürkan+18) + SFG broken PL / mass, thermal-flattening α(LWA→150), radio excess by α-plane quadrant (helpers local; writes nothing) |
+| `galaxy_spectral_analysis.ipynb` | Read-only `class_harmonized == "galaxy"` study: stored-fit distribution, subband drop-outs / per-telescope residuals; all-source interactive α_high (HF LWA → VLASS/NVSS/RACS/GLEAM≥151) vs α_low plane coloured by harmonized class + SED; NED-LVS radio–SFR by selection (all / SFG / NED-LVS-only vs Gürkan+18) + SFG broken PL / mass, thermal-flattening α(LWA→150), radio excess by α-plane quadrant (helpers local; writes nothing) |
 | `metacatalog_nedlvs_crossmatch.ipynb` | Legacy NED-LVS notebook name; prefer `optical_crossmatch.ipynb` |
 | `target_samples.ipynb` | Class samples for the query browser |
 

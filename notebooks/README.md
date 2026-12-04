@@ -21,7 +21,7 @@
 | `radio_crossmatch.ipynb` | Radio survey attach (VLSSR/NVSS/RACS mid·low2·high/VLASS/LoDeSS/GLEAM) → `metacatalog_spectral.parquet` + unique associations; PSF cascade then LoDeSS attach-only; download RACS with `python -m lwa_catalog.analyze.racs download --out /fast/claw/catalogs/racs`; LWA-vs-survey flux QA uses calibrated `Total_flux_cal_*` on FEATHER3 trees (`LWA_FLUX_SCALE`) |
 | `xray_crossmatch.ipynb` | eRASS:3 / Freund / Xu / 2RXS → `metacatalog_associations.parquet`; in-memory pie + eRASS/LWA HiPS sky QA |
 | `metacatalog_classifications.ipynb` | Harmonize associations, flag conflicts, class pies / stacked bars |
-| `galaxy_spectral_analysis.ipynb` | Read-only `class_harmonized == "galaxy"` analysis: stored-fit distribution, reliability QA; UNIONS/UNVEIL α_high vs α_low + SED; NED-LVS radio–SFR law by galaxy selection plus SFG broken-PL / mass scaling, thermal-flattening test, radio excess by spectral-shape quadrant |
+| `galaxy_spectral_analysis.ipynb` | Read-only `class_harmonized == "galaxy"` analysis: stored-fit distribution, reliability QA; all-source α_high vs α_low plane coloured by class + SED; NED-LVS radio–SFR law by galaxy selection plus SFG broken-PL / mass scaling, thermal-flattening test, radio excess by spectral-shape quadrant |
 | `target_samples.ipynb` | Class samples (galaxies, clusters, giant radio sources, peaked-spectrum, SNRs, pulsars, PWNe, XRBs, X-ray/optical) for `metacatalog_query.ipynb` |
 
 ## Catalog storage

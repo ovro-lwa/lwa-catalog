@@ -166,7 +166,7 @@ def test_association_rows_and_harmonize(tmp_path) -> None:
     assert harmonize_class_native("RFC", "G") == "galaxy"
     assert harmonize_class_native("RFC", "BLLac") == "agn"
     assert harmonize_class_native("RFC", "GClstr") == "cluster"
-    assert harmonize_class_native("RFC", "") == "radio"
+    assert harmonize_class_native("RFC", "") == "unknown"
     assert harmonize_class_native("RFC", "*") == "star"
 
 

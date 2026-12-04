@@ -3,6 +3,10 @@
 Crossmatch notebooks write unique matches (``n_* == 1`` / ``n_assoc_* == 1``)
 into ``metacatalog_associations.parquet`` via replace-by-``catalog``. Harmonized
 labels and conflict flags are computed at aggregation time, not at write.
+
+``class_harmonized`` is a physical-object taxonomy (star, galaxy, agn, …).
+Radio-survey association rows (``RADIO_ASSOCIATION_CATALOGS``) remain domain
+evidence for census / Venn plots but contribute an empty harmonized label.
 """
 
 from __future__ import annotations
@@ -32,7 +36,8 @@ ASSOCIATION_REQUIRED_COLUMNS: tuple[str, ...] = (
 )
 
 # Documented examples of native → harmonized mapping (actual logic is
-# catalog-aware in :func:`harmonize_class_native`).
+# catalog-aware in :func:`harmonize_class_native`). Radio surveys are omitted
+# here: they map to ``""`` (domain evidence only, not a physical class).
 HARMONIZED_CLASS_MAP: dict[str, str] = {
     "Freund2022": "star",
     "S": "star",  # MilliQuas primary (Xu Class S is handled via catalog)
@@ -49,14 +54,6 @@ HARMONIZED_CLASS_MAP: dict[str, str] = {
     "2RXS": "xray",
     "eRASS3": "xray",
     "TeVCat": "tev",
-    "VLSSR": "radio",
-    "NVSS": "radio",
-    "RACSlow2": "radio",
-    "RACSmid": "radio",
-    "RACShigh": "radio",
-    "VLASS": "radio",
-    "LoDeSS": "radio",
-    "GLEAM": "radio",
     # RFC NED ``type`` examples (actual logic is catalog-aware for RFC).
     "QSO": "agn",
     "QSOc": "agn",
@@ -475,12 +472,16 @@ def replace_catalog_associations(
 
 
 def harmonize_class_native(catalog: str, class_native: str) -> str:
-    """Map ``(catalog, class_native)`` to a coarse harmonized label."""
+    """Map ``(catalog, class_native)`` to a coarse physical-object label.
+
+    Radio-survey catalogs return ``""`` (domain evidence only). Conflict
+    aggregation and class pies ignore empty labels.
+    """
     cat = _as_str(catalog)
     native = _as_str(class_native)
 
     if cat in RADIO_ASSOCIATION_CATALOGS:
-        return "radio"
+        return ""
     if cat == "Freund2022":
         return "star"
     if cat == "Xu2022":
@@ -531,9 +532,9 @@ def harmonize_class_native(catalog: str, class_native: str) -> str:
             return "galaxy"
         return "galaxy" if native in {"", "UNVEIL"} else HARMONIZED_CLASS_MAP.get(native, "unknown")
     if cat == "RFC":
-        # NED ``type`` from rfc_*_cross_match.txt (blank → compact VLBI / radio).
+        # NED ``type`` from rfc_*_cross_match.txt (blank → unknown, not a class).
         if native in {"", "RFC"}:
-            return "radio"
+            return "unknown"
         if native in {"QSO", "QSOc", "BLLac", "BZ", "BZc", "Q_Lens"}:
             return "agn"
         if native in {"G", "GPair", "GTrpl", "GGroup", "G_Lens", "PofG"}:
@@ -855,8 +856,9 @@ def summarize_classifications(assoc_df: pd.DataFrame) -> dict[str, Any]:
     summary["native_counts"] = {
         f"{cat}|{native}": int(n) for (cat, native), n in summary["native_counts"].items()
     }
+    harm_labels = work["class_harmonized"].astype(str)
     summary["harmonized_counts"] = (
-        work["class_harmonized"].astype(str).value_counts(dropna=False).to_dict()
+        harm_labels[harm_labels.str.len() > 0].value_counts(dropna=False).to_dict()
     )
     return summary
 

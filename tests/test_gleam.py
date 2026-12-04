@@ -181,7 +181,7 @@ def test_attach_gleam_writes_narrowband_fluxes(tmp_path) -> None:
     assert len(assoc) == 1
     assert assoc.iloc[0]["catalog"] == "GLEAM"
     assert assoc.iloc[0]["ref_id"].startswith("GLEAM")
-    assert harmonize_class_native("GLEAM", "GLEAM") == "radio"
+    assert harmonize_class_native("GLEAM", "GLEAM") == ""
 
     bands = resolve_sed_bands(out.columns)
     assert "GLEAM76" in bands
