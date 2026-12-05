@@ -467,6 +467,37 @@ def evaluate_taylor_spectrum(
     return np.exp(log_s)
 
 
+def row_to_spectrum_fit(
+    row: pd.Series,
+    *,
+    prefix: str = "spec_",
+) -> SingleSpectrumFit | None:
+    """Build a :class:`SingleSpectrumFit` from stored ``{prefix}model_*`` columns.
+
+    Returns ``None`` when fit columns are missing or ``n_terms < 2`` (no usable
+    multi-point Taylor model for SED overplots / browser curves).
+    """
+    n_terms_col = f"{prefix}model_n_terms"
+    if n_terms_col not in row.index or pd.isna(row.get(n_terms_col)):
+        return None
+    n_terms = int(row[n_terms_col])
+    if n_terms < _MIN_TAYLOR_TERMS:
+        return None
+    return SingleSpectrumFit(
+        n_terms=n_terms,
+        bic=float(row.get(f"{prefix}model_bic", float("nan"))),
+        chi2_red=float(row.get(f"{prefix}model_chi2_red", float("nan"))),
+        n_flux=int(row.get(f"{prefix}model_n_flux", 0)),
+        coeffs=(
+            float(row.get(f"{prefix}model_a0", float("nan"))),
+            float(row.get(f"{prefix}model_a1", float("nan"))),
+            float(row.get(f"{prefix}model_a2", float("nan"))),
+            float(row.get(f"{prefix}model_a3", float("nan"))),
+        ),
+        nu0_mhz=float(row.get(f"{prefix}model_nu0_mhz", SUBBAND_REF_FREQ_MHZ)),
+    )
+
+
 def _output_column_names(prefix: str) -> tuple[str, ...]:
     return (
         f"{prefix}model_n_terms",

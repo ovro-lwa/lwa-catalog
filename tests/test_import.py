@@ -487,7 +487,9 @@ def test_analyze_spectral_exports() -> None:
         fit_metacatalog_spectra,
         fit_single_spectrum,
         gather_band_flux_measurements,
+        plot_spectra_for_meta_ids,
         resolve_flux_scale,
+        row_to_spectrum_fit,
         summarize_spectral_fit,
     )
     from lwa_catalog.constants import SUBBAND_REF_FREQ_MHZ
@@ -497,6 +499,8 @@ def test_analyze_spectral_exports() -> None:
     assert callable(fit_metacatalog_spectra)
     assert callable(fit_single_spectrum)
     assert callable(gather_band_flux_measurements)
+    assert callable(plot_spectra_for_meta_ids)
+    assert callable(row_to_spectrum_fit)
     assert callable(summarize_spectral_fit)
     assert SpectralFitConfig().flux_kind == "total"
     assert SpectralFitConfig().ref_freq_mhz == SUBBAND_REF_FREQ_MHZ

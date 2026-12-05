@@ -531,3 +531,66 @@ def test_resolve_flux_scale() -> None:
         resolve_flux_scale(raw, bands, flux_scale="calibrated")
     with pytest.raises(ValueError, match="flux_scale must be"):
         resolve_flux_scale(cal, bands, flux_scale="both")  # type: ignore[arg-type]
+
+def test_row_to_spectrum_fit_roundtrip() -> None:
+    from lwa_catalog.analyze.spectral import row_to_spectrum_fit
+
+    row = pd.Series(
+        {
+            "spec_model_n_terms": 2,
+            "spec_model_bic": 1.0,
+            "spec_model_chi2_red": 0.5,
+            "spec_model_n_flux": 4,
+            "spec_model_a0": 0.0,
+            "spec_model_a1": -0.7,
+            "spec_model_a2": float("nan"),
+            "spec_model_a3": float("nan"),
+            "spec_model_nu0_mhz": SUBBAND_REF_FREQ_MHZ,
+        }
+    )
+    fit = row_to_spectrum_fit(row)
+    assert fit is not None
+    assert fit.n_terms == 2
+    assert fit.coeffs[1] == pytest.approx(-0.7)
+    assert row_to_spectrum_fit(pd.Series({"spec_model_n_terms": 1})) is None
+    assert row_to_spectrum_fit(pd.Series({"meta_id": 1})) is None
+
+
+def test_plot_spectra_for_meta_ids_overlay() -> None:
+    matplotlib = pytest.importorskip("matplotlib")
+    matplotlib.use("Agg")
+    from lwa_catalog.analyze import plot_spectra_for_meta_ids
+
+    rows = []
+    for mid, s0 in ((10, 1.0), (11, 2.0)):
+        row = {
+            "meta_id": mid,
+            "Total_flux_46MHz": s0,
+            "E_Total_flux_46MHz": 0.05 * s0,
+            "n_confused_46MHz": 1,
+            "Total_flux_73MHz": s0 * (73 / 46) ** -0.7,
+            "E_Total_flux_73MHz": 0.05 * s0,
+            "n_confused_73MHz": 1,
+            "spec_model_n_terms": 2,
+            "spec_model_bic": 1.0,
+            "spec_model_chi2_red": 0.5,
+            "spec_model_n_flux": 2,
+            "spec_model_a0": float(np.log(s0 * (55 / 46) ** -0.7)),
+            "spec_model_a1": -0.7,
+            "spec_model_a2": float("nan"),
+            "spec_model_a3": float("nan"),
+            "spec_model_nu0_mhz": SUBBAND_REF_FREQ_MHZ,
+        }
+        rows.append(row)
+    meta = pd.DataFrame(rows)
+    fig, used = plot_spectra_for_meta_ids(
+        [10, 11, 999],
+        meta,
+        max_n=10,
+        layout="overlay",
+    )
+    assert fig is not None
+    assert used == [10, 11]
+    fig2, used2 = plot_spectra_for_meta_ids([10], meta, layout="gallery", max_n=1)
+    assert fig2 is not None
+    assert used2 == [10]

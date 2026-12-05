@@ -295,6 +295,7 @@ from lwa_catalog.analyze.rfc import (
     select_unique_rfc_matches,
     summarize_rfc_match,
 )
+from lwa_catalog.analyze.sed_plot import plot_spectra_for_meta_ids
 from lwa_catalog.analyze.spectral import (
     SingleSpectrumFit,
     SpectralFitConfig,
@@ -305,6 +306,7 @@ from lwa_catalog.analyze.spectral import (
     gather_band_flux_measurements,
     resolve_flux_scale,
     resolve_sed_bands,
+    row_to_spectrum_fit,
     summarize_spectral_fit,
 )
 from lwa_catalog.analyze.summary import bands_present_counts, summarize_metacatalog
@@ -758,9 +760,11 @@ __all__ = [
     "fit_metacatalog_spectra",
     "fit_single_spectrum",
     "gather_band_flux_measurements",
+    "plot_spectra_for_meta_ids",
     "predict_flux_at_frequency_hz",
     "resolve_flux_scale",
     "resolve_sed_bands",
+    "row_to_spectrum_fit",
     "summarize_spectral_fit",
 ]
 
