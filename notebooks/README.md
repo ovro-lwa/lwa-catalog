@@ -23,7 +23,7 @@
 | `xray_crossmatch.ipynb` | eRASS:3 / Freund / Xu / 2RXS → `metacatalog_associations.parquet`; in-memory pie + eRASS/LWA HiPS sky QA |
 | `metacatalog_classifications.ipynb` | Harmonize associations, flag conflicts, class pies / stacked bars |
 | `galaxy_spectral_analysis.ipynb` | Read-only `class_harmonized == "galaxy"` analysis: stored-fit distribution, reliability QA; all-source α_high vs α_low plane coloured by class + SED; NED-LVS radio–SFR law by galaxy selection plus SFG broken-PL / mass scaling, thermal-flattening test, radio excess by spectral-shape quadrant |
-| `cluster_spectral_analysis.ipynb` | Read-only `class_harmonized == "cluster"` scaffold: sample + flux cube; interactive α_high vs α_low plane coloured by class + SED (`alpha_sed_panel`, defaults to galaxy cluster) |
+| `cluster_spectral_analysis.ipynb` | `class_harmonized == "cluster"` scaffold: sample + flux cube; optional MCXC Abell/MKW name associations; interactive α_high vs α_low plane coloured by class + SED (`alpha_sed_panel`, defaults to galaxy cluster) |
 | `target_samples.ipynb` | Class samples (galaxies, clusters, giant radio sources, peaked-spectrum, SNRs, pulsars, PWNe, XRBs, X-ray/optical) for `metacatalog_query.ipynb` |
 
 ## Catalog storage

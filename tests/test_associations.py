@@ -211,6 +211,7 @@ def test_harmonize_and_conflicts() -> None:
     assert harmonize_class_native("MilliQuas", "S") == "star"
     assert harmonize_class_native("Xu2022", "S") == "cluster"
     assert harmonize_class_native("Xu2022", "G") == "cluster"
+    assert harmonize_class_native("MCXC", "cluster") == "cluster"
     assert harmonize_class_native("eRASS3", "-1") == "star"
     assert harmonize_class_native("eRASS3", "3") == "galaxy"
     assert harmonize_class_native("eRASS3", "blazar") == "agn"

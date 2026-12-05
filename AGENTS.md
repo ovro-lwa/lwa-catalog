@@ -370,6 +370,7 @@ External catalogs live under `REFERENCE_CATALOGS_DIR = Path("/fast/claw/catalogs
 | NED-LVS | hosts | position+diameter | `NEDLVS_current.fits` |
 | MilliQUAS | optical AGN | fixed 1″ | `milliquas.dat` (FITS) |
 | DES redMaPPer | optical clusters | angular `R_λ` (~3′) | `redmapper/redmapper_y1a1_public_v6.4_catalog.fits` |
+| MCXC | X-ray clusters (names) | fixed 3′ | `mcxc/mcxc.dat` (Piffaretti+2011; `ref_id` = Abell/MKW/…) |
 
 **Match radii.** Radio, X-ray, and optical QA matchers share
 `CrossmatchRadiusSpec` (`lwa_radius` / `reference_radius`) and
@@ -636,6 +637,7 @@ notebooks in `notebooks/README.md` (that file currently lags: it omits
 | `xray_crossmatch.ipynb` | eRASS:3 / Freund / Xu / 2RXS → associations; in-memory class pie + sky QA |
 | `metacatalog_classifications.ipynb` | Harmonize associations, flag conflicts, class pies / stacked bars |
 | `galaxy_spectral_analysis.ipynb` | Read-only `class_harmonized == "galaxy"` study: stored-fit distribution, subband drop-outs / per-telescope residuals; all-source interactive α_high (HF LWA → VLASS/NVSS/RACS/GLEAM≥151) vs α_low plane coloured by harmonized class + SED; NED-LVS radio–SFR by selection (all / SFG / NED-LVS-only vs Gürkan+18) + SFG broken PL / mass, thermal-flattening α(LWA→150), radio excess by α-plane quadrant (helpers local; writes nothing) |
+| `cluster_spectral_analysis.ipynb` | `class_harmonized == "cluster"` scaffold: sample + flux cube; optional one-time MCXC common-name associations; interactive α_high vs α_low + SED (`alpha_sed_panel`, class filter defaults to galaxy cluster); no galaxy NED-LVS/SFR sections |
 | `metacatalog_nedlvs_crossmatch.ipynb` | Legacy NED-LVS notebook name; prefer `optical_crossmatch.ipynb` |
 | `target_samples.ipynb` | Class samples for the query browser |
 

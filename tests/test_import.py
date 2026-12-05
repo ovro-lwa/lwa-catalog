@@ -286,6 +286,29 @@ def test_analyze_xu2022_exports() -> None:
     assert RXGCC_REFERENCE_RADIUS_BEAM.mode == "beam"
 
 
+def test_analyze_mcxc_exports() -> None:
+    from lwa_catalog.analyze import (
+        ASSOCIATION_SPEC_MCXC,
+        McxcMatchConfig,
+        McxcMatchResult,
+        harmonize_class_native,
+        load_mcxc_catalog,
+        match_catalog_to_mcxc,
+        preferred_mcxc_common_name,
+        summarize_mcxc_match,
+    )
+
+    assert callable(load_mcxc_catalog)
+    assert callable(match_catalog_to_mcxc)
+    assert callable(preferred_mcxc_common_name)
+    assert callable(summarize_mcxc_match)
+    assert McxcMatchConfig().target == "metacatalog"
+    assert hasattr(McxcMatchResult, "__dataclass_fields__")
+    assert ASSOCIATION_SPEC_MCXC.catalog == "MCXC"
+    assert ASSOCIATION_SPEC_MCXC.id_column == "common_name"
+    assert harmonize_class_native("MCXC", "cluster") == "cluster"
+
+
 def test_analyze_redmapper_exports() -> None:
     from lwa_catalog.analyze import (
         ASSOCIATION_SPEC_REDMAPPER,

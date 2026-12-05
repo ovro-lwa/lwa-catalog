@@ -339,6 +339,15 @@ def build_alpha_plane(
     return alpha_plane, alpha_plane_plot, funnel, survey_counts
 
 
+# Display-name priority for cluster sky panes (familiar → survey IDs).
+_CLUSTER_DISPLAY_CATALOG_PRIORITY: tuple[str, ...] = (
+    "MCXC",
+    "RedMaPPer",
+    "RFC",
+    "Xu2022",
+)
+
+
 def association_rows_for_meta(assoc: pd.DataFrame, meta_id: int) -> pd.DataFrame:
     """Association rows for one meta_id (deduplicated, catalog-sorted)."""
     if assoc is None or assoc.empty or "meta_id" not in assoc.columns:
@@ -355,6 +364,31 @@ def association_rows_for_meta(assoc: pd.DataFrame, meta_id: int) -> pd.DataFrame
     return rows.drop_duplicates()
 
 
+def preferred_cluster_display_name(assoc: pd.DataFrame, meta_id: int) -> str:
+    """Best human-facing name for a cluster meta_id from association rows.
+
+    Preference order: MCXC common name → RedMaPPer → RFC → Xu2022 RXGCC id.
+    """
+    rows = association_rows_for_meta(assoc, meta_id)
+    if rows.empty or "catalog" not in rows.columns or "ref_id" not in rows.columns:
+        return ""
+    by_cat = {
+        str(cat): str(ref).strip()
+        for cat, ref in zip(rows["catalog"], rows["ref_id"], strict=True)
+        if str(ref).strip() and str(ref).strip().lower() not in {"nan", "none", "<na>"}
+    }
+    for catalog in _CLUSTER_DISPLAY_CATALOG_PRIORITY:
+        name = by_cat.get(catalog, "")
+        if name:
+            return name
+    # Fall back to any non-empty ref_id.
+    for ref in rows["ref_id"]:
+        text = str(ref).strip()
+        if text and text.lower() not in {"nan", "none", "<na>"}:
+            return text
+    return ""
+
+
 def association_markdown(
     assoc: pd.DataFrame,
     conflicts: pd.DataFrame,
@@ -364,10 +398,12 @@ def association_markdown(
 ) -> str:
     """Readable cross-match identifier summary for notebook panes."""
     rows = association_rows_for_meta(assoc, meta_id)
+    display = preferred_cluster_display_name(assoc, meta_id)
+    header = f"**{display}** (`meta_id={int(meta_id)}`)" if display else f"**meta_id={int(meta_id)}**"
     if rows.empty:
-        return f"**meta_id={int(meta_id)}**  \n_No association rows found in `metacatalog_associations.parquet`._"
+        return f"{header}  \n_No association rows found in `metacatalog_associations.parquet`._"
 
-    lines = [f"**meta_id={int(meta_id)}** cross-match identifiers"]
+    lines = [f"{header} cross-match identifiers"]
     labels = ""
     if conflicts is not None and not conflicts.empty and "harmonized_labels" in conflicts.columns:
         try:
@@ -385,7 +421,11 @@ def association_markdown(
         native = str(r.get("class_native", "")).strip()
         harm = str(r.get("class_harmonized", "")).strip()
         detail = str(r.get("class_native_detail", "")).strip() if "class_native_detail" in shown.columns else ""
-        tail_bits = [x for x in (native, harm, detail) if x and x not in {"nan", "<NA>"}]
+        # Prefer aliases over repeating class_native="cluster" for MCXC.
+        if catalog == "MCXC" and detail and detail not in {"nan", "<NA>"}:
+            tail_bits = [x for x in (harm, detail) if x and x not in {"nan", "<NA>"}]
+        else:
+            tail_bits = [x for x in (native, harm, detail) if x and x not in {"nan", "<NA>"}]
         tail = f" - {' / '.join(tail_bits)}" if tail_bits else ""
         lines.append(f"- `{catalog}`: `{ref_id}`{tail}")
     if len(rows) > int(max_rows):

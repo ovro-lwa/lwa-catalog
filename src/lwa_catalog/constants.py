@@ -181,6 +181,12 @@ RXGCC_DEFAULT_PATH: Path = REFERENCE_CATALOGS_DIR / "xu2022table3.dat"
 # Fallback angular extent when R500* / Ext are missing (~catalog R500* median).
 RXGCC_DEFAULT_EXTENT_ARCMIN: float = 9.0
 
+# Piffaretti et al. 2011 MCXC meta-catalogue of X-ray clusters (VizieR J/A+A/534/A109).
+# Provides familiar optical / survey names (Abell, MKW, RXC, …) for cluster display.
+MCXC_DEFAULT_PATH: Path = REFERENCE_CATALOGS_DIR / "mcxc" / "mcxc.dat"
+# Fixed match gate for MCXC ↔ LWA (pilot: ~3′ recovers most Xu2022 LWA clusters).
+MCXC_DEFAULT_MATCH_ARCMIN: float = 3.0
+
 # DES Y1 public redMaPPer optical galaxy clusters (Rykoff et al. 2016; v6.4).
 # Download once:
 #   python -c "from lwa_catalog.analyze import download_redmapper_catalog; download_redmapper_catalog()"

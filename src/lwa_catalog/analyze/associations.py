@@ -142,6 +142,15 @@ ASSOCIATION_SPEC_XU2022 = CatalogAssociationSpec(
     n_col="n_xu2022",
     class_column="Class",
 )
+ASSOCIATION_SPEC_MCXC = CatalogAssociationSpec(
+    catalog="MCXC",
+    id_column="common_name",
+    positions_col="mcxc_positions",
+    n_col="n_mcxc",
+    class_column="class_native",
+    id_fallback_columns=("AName", "OName", "MCXC"),
+    class_detail_column="name_aliases",
+)
 ASSOCIATION_SPEC_REDMAPPER = CatalogAssociationSpec(
     catalog="RedMaPPer",
     id_column="NAME",
@@ -485,6 +494,8 @@ def harmonize_class_native(catalog: str, class_native: str) -> str:
     if cat == "Freund2022":
         return "star"
     if cat == "Xu2022":
+        return "cluster"
+    if cat == "MCXC":
         return "cluster"
     if cat == "RedMaPPer":
         return "cluster"
