@@ -3,12 +3,14 @@
 Thin-notebook utilities for:
 - per-band flux cube assembly
 - alpha-plane derivation
+- MCXC / Xu+2022 cluster parameters + DSA shock spectral-index prediction
 - association/object metadata rendering
 - sky survey choice resolution (public + local HiPS roots)
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -431,6 +433,215 @@ def association_markdown(
     if len(rows) > int(max_rows):
         lines.append(f"- ... plus {len(rows) - int(max_rows)} more association row(s)")
     return "  \n".join(lines)
+
+
+_G_SI = 6.674_30e-11  # m^3 kg^-1 s^-2
+_MSUN_KG = 1.988_92e30
+_MPC_M = 3.085_677_581e22
+_KEV_J = 1.602_176_634e-16
+_MP_KG = 1.672_621_924e-27
+_MCXC_ID_RE = re.compile(r"MCXC\s+(J\d{4}\.\d[+-]\d{4})")
+
+
+def dsa_injection_index(mach: np.ndarray | float) -> np.ndarray:
+    """DSA injection index ``α_inj = -(M²+1)/(M²-1) + 0.5`` (``S ∝ ν^α``).
+
+    Undefined (NaN) for ``M ≤ 1``; tends to −0.5 as ``M → ∞``.
+    """
+    m2 = np.asarray(mach, dtype=float) ** 2
+    with np.errstate(divide="ignore", invalid="ignore"):
+        alpha = -(m2 + 1.0) / (m2 - 1.0) + 0.5
+    return np.where(m2 > 1.0, alpha, np.nan)
+
+
+def dsa_mach_from_injection_index(alpha_inj: np.ndarray | float) -> np.ndarray:
+    """Invert :func:`dsa_injection_index`; NaN when ``α_inj ≥ −0.5`` (no DSA shock)."""
+    q = 0.5 - np.asarray(alpha_inj, dtype=float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        m2 = np.where(q > 1.0, (q + 1.0) / (q - 1.0), np.nan)
+        return np.sqrt(m2)
+
+
+def cluster_sound_speed_kms(
+    kt_kev: np.ndarray | float,
+    *,
+    gamma: float = 5.0 / 3.0,
+    mu: float = 0.6,
+) -> np.ndarray:
+    """ICM adiabatic sound speed ``c_s = sqrt(γ kT / (μ m_p))`` in km/s."""
+    kt = np.asarray(kt_kev, dtype=float) * _KEV_J
+    with np.errstate(invalid="ignore"):
+        return np.sqrt(gamma * kt / (mu * _MP_KG)) / 1e3
+
+
+def mt_temperature_kev(m500_1e14: np.ndarray | float, z: np.ndarray | float) -> np.ndarray:
+    """kT from M500 via the Arnaud+2005 M–T relation (h=0.7, Ωm=0.3, ΩΛ=0.7).
+
+    ``M500 E(z) = 3.84e14 (kT / 5 keV)^1.71 M☉`` — the MCXC cosmology.
+    """
+    m = np.asarray(m500_1e14, dtype=float)
+    zz = np.asarray(z, dtype=float)
+    ez = np.sqrt(0.3 * (1.0 + zz) ** 3 + 0.7)
+    with np.errstate(invalid="ignore"):
+        return 5.0 * (m * ez / 3.84) ** (1.0 / 1.71)
+
+
+def infall_mach_number(
+    m500_1e14: np.ndarray | float,
+    r500_mpc: np.ndarray | float,
+    kt_kev: np.ndarray | float,
+    *,
+    preshock_t_frac: float = 1.0 / 3.0,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Toy merger/accretion shock Mach number from catalog cluster parameters.
+
+    Shock speed is free-fall from rest at infinity onto ``R500``,
+    ``v = sqrt(2 G M500 / R500)``; the upstream sound speed uses
+    ``preshock_t_frac × kT`` (outskirts gas is cooler than the ``T500``
+    average). Self-similar clusters give a nearly constant ``M``, so
+    scatter mostly reflects measured-``kT`` deviations from the M–T relation.
+
+    Returns ``(mach, v_shock_kms, c_s_kms)``.
+    """
+    m = np.asarray(m500_1e14, dtype=float) * 1e14 * _MSUN_KG
+    r = np.asarray(r500_mpc, dtype=float) * _MPC_M
+    with np.errstate(invalid="ignore", divide="ignore"):
+        v = np.sqrt(2.0 * _G_SI * m / r) / 1e3
+    c_s = cluster_sound_speed_kms(np.asarray(kt_kev, dtype=float) * float(preshock_t_frac))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        mach = v / c_s
+    return mach, v, c_s
+
+
+def _r500_arcmin(r500_mpc: np.ndarray, z: np.ndarray) -> np.ndarray:
+    from astropy.cosmology import FlatLambdaCDM
+
+    cosmo = FlatLambdaCDM(H0=70.0, Om0=0.3)
+    out = np.full(len(r500_mpc), np.nan)
+    ok = np.isfinite(r500_mpc) & np.isfinite(z) & (z > 0)
+    if ok.any():
+        da_mpc = cosmo.angular_diameter_distance(z[ok]).value
+        out[ok] = np.degrees(r500_mpc[ok] / da_mpc) * 60.0
+    return out
+
+
+def build_cluster_parameter_table(
+    assoc: pd.DataFrame,
+    *,
+    mcxc: pd.DataFrame | None = None,
+    xu2022: pd.DataFrame | None = None,
+    meta_ids: np.ndarray | list[int] | None = None,
+    preshock_t_frac: float = 1.0 / 3.0,
+) -> pd.DataFrame:
+    """One row per ``meta_id`` with MCXC / Xu+2022 cluster parameters + DSA prediction.
+
+    Joins via unique associations: Xu2022 ``ref_id`` = RXGCC number; MCXC id
+    parsed from ``class_native_detail`` (``MCXC J…``). Xu2022 is preferred
+    (measured ``TX``); MCXC rows use the Arnaud+05 M–T ``kT``. Adds
+    ``sep_r500`` (LWA–cluster offset in ``R500``), ``mach_pred``,
+    ``alpha_inj_pred`` and ``alpha_int_pred = α_inj − 0.5`` (steady-state
+    integrated relic spectrum).
+    """
+    cols = [
+        "meta_id", "cluster_name", "param_source", "z", "M500", "R500_Mpc", "L500",
+        "kT", "kT_source", "sep_arcsec", "R500_arcmin", "sep_r500",
+        "mach_pred", "v_shock_kms", "c_s_kms", "alpha_inj_pred", "alpha_int_pred",
+    ]
+    if assoc is None or assoc.empty:
+        return pd.DataFrame(columns=cols)
+    a = assoc.loc[assoc["catalog"].isin(["MCXC", "Xu2022"])].copy()
+    if meta_ids is not None:
+        a = a.loc[a["meta_id"].isin(list(meta_ids))]
+    a["meta_id"] = pd.to_numeric(a["meta_id"], errors="coerce").astype("int64")
+
+    frames: list[pd.DataFrame] = []
+    if xu2022 is not None and not xu2022.empty:
+        xa = a.loc[a["catalog"] == "Xu2022", ["meta_id", "ref_id", "sep_arcsec"]].copy()
+        xa["RXGCC"] = pd.to_numeric(xa["ref_id"], errors="coerce")
+        xcat = xu2022[["RXGCC", "z", "M500", "R500_Mpc", "R500_arcmin", "L500", "TX"]].copy()
+        xcat["RXGCC"] = pd.to_numeric(xcat["RXGCC"], errors="coerce")
+        xj = xa.merge(xcat, on="RXGCC", how="inner")
+        xj["cluster_name"] = "RXGCC " + xj["RXGCC"].astype("Int64").astype(str)
+        xj["param_source"] = "Xu2022"
+        xj["kT"] = xj["TX"]
+        xj["kT_source"] = "Xu2022 TX"
+        frames.append(xj)
+    if mcxc is not None and not mcxc.empty:
+        ma = a.loc[
+            a["catalog"] == "MCXC", ["meta_id", "ref_id", "sep_arcsec", "class_native_detail"]
+        ].copy()
+        ma["MCXC"] = ma["class_native_detail"].astype(str).str.extract(_MCXC_ID_RE, expand=False)
+        mcat = mcxc[["MCXC", "z", "M500", "R500_Mpc", "L500"]].copy()
+        mj = ma.merge(mcat, on="MCXC", how="inner")
+        mj["cluster_name"] = mj["ref_id"].astype(str)
+        mj["param_source"] = "MCXC"
+        mj["R500_arcmin"] = np.nan
+        mj["kT"] = mt_temperature_kev(mj["M500"].to_numpy(), mj["z"].to_numpy())
+        mj["kT_source"] = "M-T (Arnaud+05)"
+        frames.append(mj)
+    if not frames:
+        return pd.DataFrame(columns=cols)
+
+    both = pd.concat(frames, ignore_index=True)
+    both["_rank"] = (both["param_source"] != "Xu2022").astype(int)
+    out = both.sort_values(["meta_id", "_rank"]).drop_duplicates("meta_id").reset_index(drop=True)
+    # Prefer the familiar MCXC name when both catalogs claim the source.
+    mcxc_names = (
+        both.loc[both["param_source"] == "MCXC"]
+        .drop_duplicates("meta_id")
+        .set_index("meta_id")["cluster_name"]
+    )
+    out["cluster_name"] = out["meta_id"].map(mcxc_names).fillna(out["cluster_name"])
+
+    r500_arc = out["R500_arcmin"].to_numpy(dtype=float)
+    fill = ~np.isfinite(r500_arc)
+    if fill.any():
+        r500_arc[fill] = _r500_arcmin(
+            out["R500_Mpc"].to_numpy(dtype=float)[fill], out["z"].to_numpy(dtype=float)[fill]
+        )
+    out["R500_arcmin"] = r500_arc
+    with np.errstate(invalid="ignore", divide="ignore"):
+        out["sep_r500"] = out["sep_arcsec"].to_numpy(dtype=float) / 60.0 / r500_arc
+
+    mach, v, c_s = infall_mach_number(
+        out["M500"].to_numpy(dtype=float),
+        out["R500_Mpc"].to_numpy(dtype=float),
+        out["kT"].to_numpy(dtype=float),
+        preshock_t_frac=preshock_t_frac,
+    )
+    out["mach_pred"] = mach
+    out["v_shock_kms"] = v
+    out["c_s_kms"] = c_s
+    out["alpha_inj_pred"] = dsa_injection_index(mach)
+    out["alpha_int_pred"] = out["alpha_inj_pred"] - 0.5
+    return out.loc[:, cols]
+
+
+def spearman_correlation_table(
+    df: pd.DataFrame,
+    x_cols: list[str] | tuple[str, ...],
+    y_cols: list[str] | tuple[str, ...],
+    *,
+    min_n: int = 5,
+) -> pd.DataFrame:
+    """Long table of Spearman ρ / p / n for every finite ``(y, x)`` pair."""
+    from scipy.stats import spearmanr
+
+    records: list[dict] = []
+    for y in y_cols:
+        for x in x_cols:
+            if x not in df.columns or y not in df.columns:
+                continue
+            xv = pd.to_numeric(df[x], errors="coerce").to_numpy(dtype=float)
+            yv = pd.to_numeric(df[y], errors="coerce").to_numpy(dtype=float)
+            ok = np.isfinite(xv) & np.isfinite(yv)
+            n = int(ok.sum())
+            rho = p = float("nan")
+            if n >= min_n:
+                res = spearmanr(xv[ok], yv[ok])
+                rho, p = float(res.statistic), float(res.pvalue)
+            records.append({"alpha": y, "parameter": x, "n": n, "spearman_rho": rho, "p_value": p})
+    return pd.DataFrame(records)
 
 
 def build_sky_survey_options(

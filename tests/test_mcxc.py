@@ -178,3 +178,98 @@ def test_preferred_cluster_display_name_prefers_mcxc() -> None:
     md = association_markdown(assoc, pd.DataFrame(), 10)
     assert md.startswith("**Coma**")
     assert "`MCXC`: `Coma`" in md
+
+
+def test_dsa_injection_index_roundtrip_and_limits() -> None:
+    import numpy as np
+
+    from lwa_catalog.analyze.cluster_spectral import (
+        dsa_injection_index,
+        dsa_mach_from_injection_index,
+    )
+
+    mach = np.array([1.5, 2.0, 3.0, 5.0])
+    alpha = dsa_injection_index(mach)
+    assert alpha[1] == pytest.approx(-(4 + 1) / (4 - 1) + 0.5)
+    assert np.all(alpha < -0.5)
+    assert np.allclose(dsa_mach_from_injection_index(alpha), mach)
+    assert np.isnan(dsa_injection_index(1.0))
+    assert np.isnan(dsa_mach_from_injection_index(-0.4))
+    assert dsa_injection_index(1e4) == pytest.approx(-0.5, abs=1e-6)
+
+
+def test_sound_speed_and_mt_temperature() -> None:
+    from lwa_catalog.analyze.cluster_spectral import (
+        cluster_sound_speed_kms,
+        infall_mach_number,
+        mt_temperature_kev,
+    )
+
+    assert float(cluster_sound_speed_kms(5.0)) == pytest.approx(1154.0, rel=0.01)
+    # Arnaud+05 pivot: 3.84e14 Msun at z=0 ↔ 5 keV.
+    assert float(mt_temperature_kev(3.84, 0.0)) == pytest.approx(5.0)
+    mach, v, c_s = infall_mach_number(5.0, 1.2, 5.0, preshock_t_frac=1.0)
+    assert float(v) == pytest.approx(1893.0, rel=0.01)
+    assert float(mach) == pytest.approx(float(v / c_s))
+
+
+def test_build_cluster_parameter_table_prefers_xu2022() -> None:
+    import numpy as np
+
+    from lwa_catalog.analyze.cluster_spectral import build_cluster_parameter_table
+
+    assoc = pd.DataFrame(
+        {
+            "meta_id": [1, 1, 2],
+            "catalog": ["Xu2022", "MCXC", "MCXC"],
+            "ref_id": ["7", "A2199", "A0115"],
+            "sep_arcsec": [30.0, 20.0, 60.0],
+            "class_native_detail": [
+                None,
+                "A2199 | MCXC J1628.6+3932",
+                "A0115 | MCXC J0055.9+2622",
+            ],
+        }
+    )
+    xu = pd.DataFrame(
+        {
+            "RXGCC": [7],
+            "z": [0.03],
+            "M500": [3.7],
+            "R500_Mpc": [1.08],
+            "R500_arcmin": [29.4],
+            "L500": [2.3],
+            "TX": [4.9],
+        }
+    )
+    mcxc = pd.DataFrame(
+        {
+            "MCXC": ["J1628.6+3932", "J0055.9+2622"],
+            "z": [0.03, 0.19],
+            "M500": [3.5, 6.0],
+            "R500_Mpc": [1.05, 1.2],
+            "L500": [2.0, 4.9],
+        }
+    )
+    t = build_cluster_parameter_table(assoc, mcxc=mcxc, xu2022=xu).set_index("meta_id")
+    assert t.loc[1, "param_source"] == "Xu2022"
+    assert t.loc[1, "cluster_name"] == "A2199"
+    assert t.loc[1, "kT"] == pytest.approx(4.9)
+    assert t.loc[1, "sep_r500"] == pytest.approx(0.5 / 29.4)
+    assert t.loc[2, "param_source"] == "MCXC"
+    assert t.loc[2, "kT_source"].startswith("M-T")
+    assert np.isfinite(t.loc[2, "R500_arcmin"])
+    assert np.all(t["alpha_int_pred"] == t["alpha_inj_pred"] - 0.5)
+
+
+def test_spearman_correlation_table() -> None:
+    import numpy as np
+
+    from lwa_catalog.analyze.cluster_spectral import spearman_correlation_table
+
+    x = np.arange(10.0)
+    df = pd.DataFrame({"x": x, "y": -x, "y2": np.r_[x[:3], [np.nan] * 7]})
+    tbl = spearman_correlation_table(df, ["x"], ["y", "y2"]).set_index("alpha")
+    assert tbl.loc["y", "spearman_rho"] == pytest.approx(-1.0)
+    assert tbl.loc["y2", "n"] == 3
+    assert np.isnan(tbl.loc["y2", "spearman_rho"])

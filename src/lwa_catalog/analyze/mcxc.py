@@ -38,6 +38,9 @@ _MCXC_COLSPECS: list[tuple[int, int]] = [
     (116, 123),  # DEdeg
     (140, 146),  # z
     (147, 159),  # Cat
+    (179, 188),  # L500 [1e44 erg/s]
+    (189, 196),  # M500 [1e14 Msun]
+    (197, 204),  # R500 [Mpc]
 ]
 _MCXC_NAMES: tuple[str, ...] = (
     "MCXC",
@@ -47,6 +50,9 @@ _MCXC_NAMES: tuple[str, ...] = (
     "DEdeg",
     "z",
     "Cat",
+    "L500",
+    "M500",
+    "R500_Mpc",
 )
 
 MCXC_LOAD_COLUMNS: tuple[str, ...] = (
@@ -57,6 +63,9 @@ MCXC_LOAD_COLUMNS: tuple[str, ...] = (
     "DEC",
     "z",
     "Cat",
+    "L500",
+    "M500",
+    "R500_Mpc",
     "common_name",
     "name_aliases",
     "class_native",
@@ -167,8 +176,9 @@ def _finalize_mcxc_frame(df: pd.DataFrame) -> pd.DataFrame:
             out[col] = ""
     out["RA"] = pd.to_numeric(out["RA"], errors="coerce")
     out["DEC"] = pd.to_numeric(out["DEC"], errors="coerce")
-    if "z" in out.columns:
-        out["z"] = pd.to_numeric(out["z"], errors="coerce")
+    for col in ("z", "L500", "M500", "R500_Mpc"):
+        if col in out.columns:
+            out[col] = pd.to_numeric(out[col], errors="coerce")
 
     common = [
         preferred_mcxc_common_name(a, o, m)
