@@ -18,7 +18,13 @@ import numpy as np
 import pandas as pd
 
 from lwa_catalog.analyze.spectral import expand_survey_fit_bands, resolve_flux_scale
-from lwa_catalog.constants import GLEAM_BANDS, RACS_BANDS, SUBBAND_BANDS_MHZ, SUBBAND_REF_FREQ_MHZ, band_frequency_hz
+from lwa_catalog.constants import (
+    GLEAM_BANDS,
+    RACS_BANDS,
+    SUBBAND_BANDS_MHZ,
+    SUBBAND_REF_FREQ_MHZ,
+    band_frequency_hz,
+)
 from lwa_catalog.viz.hips import discover_local_hips_surveys, hips_survey_url, survey_hips_url
 
 MISSING = 0
@@ -513,15 +519,152 @@ def infall_mach_number(
     return mach, v, c_s
 
 
-def _r500_arcmin(r500_mpc: np.ndarray, z: np.ndarray) -> np.ndarray:
+def _angular_diameter_distance_mpc(z: np.ndarray) -> np.ndarray:
     from astropy.cosmology import FlatLambdaCDM
 
     cosmo = FlatLambdaCDM(H0=70.0, Om0=0.3)
-    out = np.full(len(r500_mpc), np.nan)
-    ok = np.isfinite(r500_mpc) & np.isfinite(z) & (z > 0)
+    z = np.asarray(z, dtype=float)
+    out = np.full(z.shape, np.nan)
+    ok = np.isfinite(z) & (z > 0)
     if ok.any():
-        da_mpc = cosmo.angular_diameter_distance(z[ok]).value
-        out[ok] = np.degrees(r500_mpc[ok] / da_mpc) * 60.0
+        out[ok] = cosmo.angular_diameter_distance(z[ok]).value
+    return out
+
+
+def _r500_arcmin(r500_mpc: np.ndarray, z: np.ndarray) -> np.ndarray:
+    da_mpc = _angular_diameter_distance_mpc(z)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.degrees(np.asarray(r500_mpc, dtype=float) / da_mpc) * 60.0
+
+
+def mcxc_angular_size(mcxc: pd.DataFrame) -> pd.DataFrame:
+    """Add ``theta500_arcmin`` (R500 on the sky; MCXC cosmology h=0.7, Ωm=0.3)."""
+    out = mcxc.copy()
+    out["theta500_arcmin"] = _r500_arcmin(
+        out["R500_Mpc"].to_numpy(dtype=float), out["z"].to_numpy(dtype=float)
+    )
+    return out
+
+
+def largest_mcxc_lwa_size_table(
+    mcxc: pd.DataFrame,
+    metacatalog: pd.DataFrame,
+    *,
+    top_n: int = 25,
+    dec_min: float | None = -30.0,
+    layout=None,
+) -> pd.DataFrame:
+    """Largest MCXC clusters (by ``θ500``) vs the size of the associated LWA source.
+
+    Clusters are ranked by ``theta500_arcmin`` (optionally ``DEC ≥ dec_min``).
+    The associated LWA row uses the standard MCXC matcher
+    (:func:`~lwa_catalog.analyze.mcxc.match_catalog_to_mcxc`, LWA beam vs 3′)
+    on the **full** *metacatalog*; among hits the source nearest the X-ray
+    centre is kept. ``n_lwa_within_theta500`` counts every LWA row inside
+    ``θ500`` (``associate_catalogs`` with the cluster ``BMAJ = θ500``) — PyBDSF
+    splits extended emission and includes unrelated background sources.
+
+    LWA sizes are top-level ``Maj`` / ``Min`` / ``DC_Maj`` (astrometry band,
+    image-plane FWHM and deconvolved) in arcmin; ``beam_arcmin`` is that band's
+    attached beam ``BMAJ_precise``. When the column is absent (fusion
+    ``metacatalog.parquet``) and *layout* is given, it is attached for the
+    matched rows only via
+    :func:`~lwa_catalog.analyze.crossmatch_radius.attach_bmaj_precise_from_lst`;
+    otherwise ``beam_arcmin`` is NaN (``BMAJ_match`` is the multi-band union,
+    not the ``Maj`` band's beam). Pass the unfiltered fusion table: bright
+    cluster AGN (Virgo A, 3C 84) are often quality-flagged out of the spectral
+    product.
+    """
+    from lwa_catalog.analyze.mcxc import match_catalog_to_mcxc
+    from lwa_catalog.create.merge import associate_catalogs
+
+    ranked = mcxc_angular_size(mcxc)
+    if dec_min is not None:
+        ranked = ranked.loc[ranked["DEC"] >= float(dec_min)]
+    top = (
+        ranked.loc[np.isfinite(ranked["theta500_arcmin"])]
+        .sort_values("theta500_arcmin", ascending=False)
+        .head(int(top_n))
+        .reset_index(drop=True)
+    )
+    if top.empty:
+        return pd.DataFrame()
+
+    meta = metacatalog.reset_index(drop=True)
+    res = match_catalog_to_mcxc(meta, mcxc=top)
+    flags = res.mcxc_flags.set_index("mcxc_pos") if not res.mcxc_flags.empty else pd.DataFrame()
+
+    inside = top[["RA", "DEC"]].copy()
+    inside["BMAJ"] = top["theta500_arcmin"] / 60.0
+    points = meta[["RA", "DEC"]].copy()
+    points["BMAJ"] = 0.0
+    within_hits, _ = associate_catalogs(inside, points)
+
+    ra_c = np.radians(top["RA"].to_numpy(dtype=float))
+    dec_c = np.radians(top["DEC"].to_numpy(dtype=float))
+    ra_m = np.radians(meta["RA"].to_numpy(dtype=float))
+    dec_m = np.radians(meta["DEC"].to_numpy(dtype=float))
+
+    records: list[dict] = []
+    for i, cl in top.iterrows():
+        rec: dict = {
+            "common_name": cl["common_name"],
+            "MCXC": cl["MCXC"],
+            "z": cl["z"],
+            "R500_Mpc": cl["R500_Mpc"],
+            "theta500_arcmin": cl["theta500_arcmin"],
+            "n_lwa_within_theta500": len(within_hits.get(i, [])),
+            "n_lwa_matched": 0,
+        }
+        hit_rows = []
+        if not flags.empty and i in flags.index:
+            if "meta_ids" in flags.columns:
+                hit_rows = [int(h) for h in flags.at[i, "meta_ids"]]
+            rec["n_lwa_matched"] = int(flags.at[i, "n_meta"])
+        if hit_rows:
+            pos = np.flatnonzero(meta["meta_id"].isin(hit_rows).to_numpy())
+            cos_sep = np.sin(dec_c[i]) * np.sin(dec_m[pos]) + np.cos(dec_c[i]) * np.cos(
+                dec_m[pos]
+            ) * np.cos(ra_m[pos] - ra_c[i])
+            sep_arcmin = np.degrees(np.arccos(np.clip(cos_sep, -1.0, 1.0))) * 60.0
+            k = int(np.argmin(sep_arcmin))
+            row = meta.iloc[pos[k]]
+            rec.update(
+                {
+                    "meta_id": int(row["meta_id"]),
+                    "sep_arcmin": float(sep_arcmin[k]),
+                    "Maj_arcmin": float(row["Maj"]) * 60.0,
+                    "Min_arcmin": float(row["Min"]) * 60.0,
+                    "DC_Maj_arcmin": float(row.get("DC_Maj", np.nan)) * 60.0,
+                    "astrometry_band": row.get("astrometry_band", row.get("origin_band", "")),
+                }
+            )
+        records.append(rec)
+
+    out = pd.DataFrame(records)
+    out["beam_arcmin"] = np.nan
+    if "meta_id" in out.columns:
+        matched = meta.loc[meta["meta_id"].isin(out["meta_id"].dropna().astype(int))]
+        if "BMAJ_precise" not in matched.columns and layout is not None and not matched.empty:
+            from lwa_catalog.analyze.crossmatch_radius import attach_bmaj_precise_from_lst
+
+            matched = attach_bmaj_precise_from_lst(matched, layout)
+        if "BMAJ_precise" in matched.columns:
+            beam = matched.drop_duplicates("meta_id").set_index("meta_id")["BMAJ_precise"] * 60.0
+            out["beam_arcmin"] = out["meta_id"].map(beam).astype(float)
+    for col in ("meta_id", "sep_arcmin", "Maj_arcmin", "Min_arcmin", "DC_Maj_arcmin"):
+        if col not in out.columns:
+            out[col] = np.nan
+    out["meta_id"] = out["meta_id"].astype("Int64")
+    with np.errstate(invalid="ignore", divide="ignore"):
+        out["sep_over_theta500"] = out["sep_arcmin"] / out["theta500_arcmin"]
+        out["Maj_over_beam"] = out["Maj_arcmin"] / out["beam_arcmin"]
+        out["lwa_over_cluster_diam"] = out["Maj_arcmin"] / (2.0 * out["theta500_arcmin"])
+        kpc_per_arcmin = _angular_diameter_distance_mpc(out["z"].to_numpy(dtype=float)) * 1e3 * (
+            np.pi / 180.0 / 60.0
+        )
+        out["DC_Maj_kpc"] = out["DC_Maj_arcmin"] * kpc_per_arcmin
+    out["resolved"] = out["DC_Maj_arcmin"] > 0
     return out
 
 

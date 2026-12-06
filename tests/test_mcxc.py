@@ -273,3 +273,74 @@ def test_spearman_correlation_table() -> None:
     assert tbl.loc["y", "spearman_rho"] == pytest.approx(-1.0)
     assert tbl.loc["y2", "n"] == 3
     assert np.isnan(tbl.loc["y2", "spearman_rho"])
+
+
+def test_largest_mcxc_lwa_size_table() -> None:
+    import numpy as np
+
+    from lwa_catalog.analyze.cluster_spectral import largest_mcxc_lwa_size_table
+
+    mcxc = pd.DataFrame(
+        {
+            "MCXC": ["J1230.7+1220", "J0319.7+4130", "J1628.6+3932"],
+            "common_name": ["Virgo", "A0426", "A2199"],
+            "RA": [187.7, 49.95, 247.16],
+            "DEC": [12.3, 41.5, 39.5],
+            "z": [0.0036, 0.0179, 0.0302],
+            "R500_Mpc": [0.75, 1.29, 1.0],
+        }
+    )
+    base = {"bands_present": "82MHz", "Peak_flux": 1.0, "origin_band": "82MHz"}
+    meta = pd.DataFrame(
+        [
+            {
+                **base,
+                "meta_id": 12,
+                "RA": 187.70,
+                "DEC": 12.38,
+                "BMAJ_match": 0.5,
+                "Maj": 0.18,
+                "Min": 0.14,
+                "DC_Maj": 0.12,
+                "BMAJ_precise": 0.14,
+                "astrometry_band": "82MHz",
+            },
+            {
+                **base,
+                "meta_id": 13,
+                "RA": 188.9,
+                "DEC": 12.3,
+                "BMAJ_match": 0.5,
+                "Maj": 0.13,
+                "Min": 0.12,
+                "DC_Maj": 0.0,
+                "BMAJ_precise": 0.13,
+                "astrometry_band": "82MHz",
+            },
+            {
+                **base,
+                "meta_id": 7,
+                "RA": 49.95,
+                "DEC": 41.51,
+                "BMAJ_match": 0.5,
+                "Maj": 0.125,
+                "Min": 0.1,
+                "DC_Maj": 0.0,
+                "BMAJ_precise": 0.12,
+                "astrometry_band": "82MHz",
+            },
+        ]
+    )
+    t = largest_mcxc_lwa_size_table(mcxc, meta, top_n=2, dec_min=None)
+    assert list(t["common_name"]) == ["Virgo", "A0426"]
+    assert t["theta500_arcmin"].is_monotonic_decreasing
+    v = t.iloc[0]
+    assert v["meta_id"] == 12
+    assert v["n_lwa_within_theta500"] == 2
+    assert v["Maj_arcmin"] == pytest.approx(0.18 * 60)
+    assert v["beam_arcmin"] == pytest.approx(0.14 * 60)
+    assert v["Maj_over_beam"] == pytest.approx(0.18 / 0.14)
+    assert v["lwa_over_cluster_diam"] == pytest.approx(0.18 * 60 / (2 * v["theta500_arcmin"]))
+    assert bool(v["resolved"])
+    assert not bool(t.iloc[1]["resolved"])
+    assert np.isfinite(t.iloc[1]["DC_Maj_kpc"])
