@@ -747,3 +747,107 @@ def test_create_apis_importable() -> None:
     assert DEFAULT_BEAM_SCALE_PROBE_TILES == (28, 102, 189)
     assert BeamScaleEstimateConfig is not None
     assert merge_lst_metacatalog([], band="Full").empty
+
+
+def test_analyze_ystack_exports() -> None:
+    from lwa_catalog.analyze import (
+        YStackConfig,
+        build_uss_table,
+        select_stack_samples,
+        stack_ystack,
+        summarize_ystack,
+    )
+
+    cfg = YStackConfig()
+    assert cfg.alpha_max < 0 < cfg.psz2_match_arcmin
+    assert callable(build_uss_table)
+    assert callable(select_stack_samples)
+    assert callable(stack_ystack)
+    assert callable(summarize_ystack)
+
+
+def test_analyze_tevcat_pwn_exports() -> None:
+    from lwa_catalog.analyze import (
+        TEVCAT_EXTRAGALACTIC_TYPES,
+        RelicPwnConfig,
+        RelicPwnResult,
+        attach_tevcat_properties,
+        combine_xray_fluxes,
+        compute_flux_ratios,
+        lwa_spectral_index,
+        select_relic_pwn_candidates,
+        sum_xray_flux,
+        summarize_relic_pwn,
+        tevcat_vhe_energy_flux,
+    )
+
+    cfg = RelicPwnConfig()
+    assert cfg.alpha_min < cfg.alpha_max < 0
+    assert cfg.tev_xray_marginal < cfg.tev_xray_min
+    assert "HBL" in TEVCAT_EXTRAGALACTIC_TYPES
+    assert hasattr(RelicPwnResult, "__dataclass_fields__")
+    for fn in (
+        attach_tevcat_properties,
+        combine_xray_fluxes,
+        compute_flux_ratios,
+        lwa_spectral_index,
+        select_relic_pwn_candidates,
+        sum_xray_flux,
+        summarize_relic_pwn,
+        tevcat_vhe_energy_flux,
+    ):
+        assert callable(fn)
+
+
+def test_analyze_equipartition_exports() -> None:
+    from lwa_catalog import analyze
+
+    for name in (
+        "ALPHA_CLASS_ORDER",
+        "TEVCAT_TYPE_GROUPS",
+        "classify_alpha",
+        "equipartition_field_gauss",
+        "equipartition_table",
+        "fit_powerlaw_cube",
+        "source_distances",
+        "source_sizes_deg",
+        "spectral_break",
+        "tevcat_type_group",
+    ):
+        assert hasattr(analyze, name)
+        assert name in analyze.__all__
+
+
+def test_analyze_gamma_overlay_exports() -> None:
+    from lwa_catalog import analyze
+
+    for name in (
+        "GammaOverlayConfig",
+        "GammaCutout",
+        "build_gamma_cutout",
+        "fetch_gamma_cutout",
+        "gamma_contour_levels",
+        "gamma_overlay_summary",
+        "plot_gamma_panel",
+        "plot_radio_gamma_overlay",
+        "smooth_image",
+    ):
+        assert hasattr(analyze, name)
+        assert name in analyze.__all__
+
+
+def test_analyze_gammastack_exports() -> None:
+    from lwa_catalog import analyze
+
+    for name in (
+        "FERMI_HIPS_URLS",
+        "GammaStackConfig",
+        "GammaStackResult",
+        "build_alpha_table",
+        "fetch_fermi_map",
+        "select_gamma_stack_samples",
+        "stack_gamma",
+        "summarize_gamma_stack",
+    ):
+        assert hasattr(analyze, name)
+        assert name in analyze.__all__

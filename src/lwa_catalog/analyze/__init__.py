@@ -22,13 +22,13 @@ from lwa_catalog.analyze.associations import (
     ASSOCIATION_REQUIRED_COLUMNS,
     ASSOCIATION_SPEC_ERASS3,
     ASSOCIATION_SPEC_FREUND2022,
+    ASSOCIATION_SPEC_MCXC,
     ASSOCIATION_SPEC_MILLIQUAS,
     ASSOCIATION_SPEC_NEDLVS,
+    ASSOCIATION_SPEC_REDMAPPER,
     ASSOCIATION_SPEC_RFC,
     ASSOCIATION_SPEC_TEVCAT,
     ASSOCIATION_SPEC_TWORXS,
-    ASSOCIATION_SPEC_MCXC,
-    ASSOCIATION_SPEC_REDMAPPER,
     ASSOCIATION_SPEC_UNVEIL,
     ASSOCIATION_SPEC_XU2022,
     HARMONIZED_CLASS_MAP,
@@ -120,6 +120,16 @@ from lwa_catalog.analyze.crossmatch_radius import (
     resolve_localization_sigma_deg,
     resolve_match_coordinates,
 )
+from lwa_catalog.analyze.equipartition import (
+    ALPHA_CLASS_ORDER,
+    classify_alpha,
+    equipartition_field_gauss,
+    equipartition_table,
+    fit_powerlaw_cube,
+    source_distances,
+    source_sizes_deg,
+    spectral_break,
+)
 from lwa_catalog.analyze.erass3 import (
     CLASS_GAL_EXGAL_LABELS,
     ERASS3_ATTACH_COLUMNS,
@@ -175,6 +185,28 @@ from lwa_catalog.analyze.freund2022 import (
     select_unique_freund2022_matches,
     summarize_freund2022_match,
 )
+from lwa_catalog.analyze.gamma_overlay import (
+    GAMMA_HIPS_FERMI_3_300GEV,
+    GammaCutout,
+    GammaOverlayConfig,
+    build_gamma_cutout,
+    fetch_gamma_cutout,
+    gamma_contour_levels,
+    gamma_overlay_summary,
+    plot_gamma_panel,
+    plot_radio_gamma_overlay,
+    smooth_image,
+)
+from lwa_catalog.analyze.gammastack import (
+    FERMI_HIPS_URLS,
+    GammaStackConfig,
+    GammaStackResult,
+    build_alpha_table,
+    fetch_fermi_map,
+    select_gamma_stack_samples,
+    stack_gamma,
+    summarize_gamma_stack,
+)
 from lwa_catalog.analyze.gleam import (
     GLEAM_ASSOC_BAND,
     GleamMatchConfig,
@@ -217,6 +249,16 @@ from lwa_catalog.analyze.lodess import (
     select_unique_lodess_matches,
     summarize_lodess_match,
 )
+from lwa_catalog.analyze.mcxc import (
+    MCXC_LOAD_COLUMNS,
+    McxcMatchConfig,
+    McxcMatchResult,
+    load_mcxc_catalog,
+    match_catalog_to_mcxc,
+    preferred_mcxc_common_name,
+    select_unique_mcxc_matches,
+    summarize_mcxc_match,
+)
 from lwa_catalog.analyze.milliquas import (
     MILLIQUAS_ATTACH_COLUMNS,
     MILLIQUAS_CLASS_LABELS,
@@ -258,6 +300,17 @@ from lwa_catalog.analyze.nvss import (
     predict_flux_at_frequency_hz,
     select_unique_nvss_matches,
     summarize_nvss_match,
+)
+from lwa_catalog.analyze.redmapper import (
+    REDMAPPER_LOAD_COLUMNS,
+    RedmapperMatchConfig,
+    RedmapperMatchResult,
+    download_redmapper_catalog,
+    filter_redmapper_footprint,
+    load_redmapper_catalog,
+    match_catalog_to_redmapper,
+    select_unique_redmapper_matches,
+    summarize_redmapper_match,
 )
 from lwa_catalog.analyze.reliability import (
     CORE_CLEAN_EXCLUDE_FLAGS,
@@ -327,6 +380,25 @@ from lwa_catalog.analyze.tevcat import (
     select_unique_tevcat_matches,
     summarize_tevcat_match,
 )
+from lwa_catalog.analyze.tevcat_pwn import (
+    DEFAULT_XRAY_FLUX_LIMITS,
+    TEVCAT_EXTRAGALACTIC_TYPES,
+    TEVCAT_TYPE_GROUPS,
+    RelicPwnConfig,
+    RelicPwnResult,
+    attach_tevcat_properties,
+    combine_xray_fluxes,
+    compute_flux_ratios,
+    lwa_spectral_index,
+    radio_nufnu_erg,
+    radio_reference_flux,
+    rosat_energy_flux,
+    select_relic_pwn_candidates,
+    sum_xray_flux,
+    summarize_relic_pwn,
+    tevcat_type_group,
+    tevcat_vhe_energy_flux,
+)
 from lwa_catalog.analyze.trace import (
     SourceTrace,
     band_merge_offsets,
@@ -378,27 +450,6 @@ from lwa_catalog.analyze.vlssr import (
     select_blue_associated_rows,
     summarize_vlssr_match,
 )
-from lwa_catalog.analyze.redmapper import (
-    REDMAPPER_LOAD_COLUMNS,
-    RedmapperMatchConfig,
-    RedmapperMatchResult,
-    download_redmapper_catalog,
-    filter_redmapper_footprint,
-    load_redmapper_catalog,
-    match_catalog_to_redmapper,
-    select_unique_redmapper_matches,
-    summarize_redmapper_match,
-)
-from lwa_catalog.analyze.mcxc import (
-    MCXC_LOAD_COLUMNS,
-    McxcMatchConfig,
-    McxcMatchResult,
-    load_mcxc_catalog,
-    match_catalog_to_mcxc,
-    preferred_mcxc_common_name,
-    select_unique_mcxc_matches,
-    summarize_mcxc_match,
-)
 from lwa_catalog.analyze.xu2022 import (
     RXGCC_CLASS_LABELS,
     XU2022_LOAD_COLUMNS,
@@ -409,6 +460,23 @@ from lwa_catalog.analyze.xu2022 import (
     match_catalog_to_xu2022,
     select_unique_xu2022_matches,
     summarize_xu2022_match,
+)
+from lwa_catalog.analyze.ystack import (
+    CilcModel,
+    Dr6Footprint,
+    YStackConfig,
+    YStackResult,
+    build_uss_table,
+    compare_samples,
+    exclusion_sweep,
+    fetch_cutouts,
+    load_act_dr5,
+    load_psz2,
+    measure_apertures,
+    select_stack_samples,
+    stack_ystack,
+    summarize_uss_table,
+    summarize_ystack,
 )
 
 __all__ = [
@@ -538,6 +606,49 @@ __all__ = [
     "match_catalog_to_tevcat",
     "select_unique_tevcat_matches",
     "summarize_tevcat_match",
+    "GAMMA_HIPS_FERMI_3_300GEV",
+    "GammaCutout",
+    "GammaOverlayConfig",
+    "build_gamma_cutout",
+    "fetch_gamma_cutout",
+    "gamma_contour_levels",
+    "gamma_overlay_summary",
+    "plot_gamma_panel",
+    "plot_radio_gamma_overlay",
+    "smooth_image",
+    "FERMI_HIPS_URLS",
+    "GammaStackConfig",
+    "GammaStackResult",
+    "build_alpha_table",
+    "fetch_fermi_map",
+    "select_gamma_stack_samples",
+    "stack_gamma",
+    "summarize_gamma_stack",
+    "ALPHA_CLASS_ORDER",
+    "classify_alpha",
+    "equipartition_field_gauss",
+    "equipartition_table",
+    "fit_powerlaw_cube",
+    "source_distances",
+    "source_sizes_deg",
+    "spectral_break",
+    "TEVCAT_TYPE_GROUPS",
+    "tevcat_type_group",
+    "DEFAULT_XRAY_FLUX_LIMITS",
+    "TEVCAT_EXTRAGALACTIC_TYPES",
+    "RelicPwnConfig",
+    "RelicPwnResult",
+    "attach_tevcat_properties",
+    "combine_xray_fluxes",
+    "compute_flux_ratios",
+    "lwa_spectral_index",
+    "radio_nufnu_erg",
+    "radio_reference_flux",
+    "rosat_energy_flux",
+    "select_relic_pwn_candidates",
+    "sum_xray_flux",
+    "summarize_relic_pwn",
+    "tevcat_vhe_energy_flux",
     "TWORXS_LOAD_COLUMNS",
     "TworxsMatchConfig",
     "TworxsMatchResult",
@@ -766,6 +877,21 @@ __all__ = [
     "resolve_sed_bands",
     "row_to_spectrum_fit",
     "summarize_spectral_fit",
+    "CilcModel",
+    "Dr6Footprint",
+    "YStackConfig",
+    "YStackResult",
+    "build_uss_table",
+    "compare_samples",
+    "exclusion_sweep",
+    "load_act_dr5",
+    "fetch_cutouts",
+    "load_psz2",
+    "measure_apertures",
+    "select_stack_samples",
+    "stack_ystack",
+    "summarize_uss_table",
+    "summarize_ystack",
 ]
 
 # Lazy-load RACS so ``python -m lwa_catalog.analyze.racs`` is not pre-imported
@@ -797,4 +923,3 @@ def __getattr__(name: str):  # noqa: D401 — module-level lazy export
 
 def __dir__() -> list[str]:
     return sorted({*globals(), *_RACS_LAZY_ATTRS, *__all__})
-
