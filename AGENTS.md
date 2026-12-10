@@ -365,6 +365,7 @@ External catalogs live under `REFERENCE_CATALOGS_DIR = Path("/fast/claw/catalogs
 | VLASS | ~3 GHz | 2.5″ | CIRADA QL component CSV |
 | LoDeSS | 15–30 MHz (ν₀≈23 MHz) | ~45″ | `LoDeSS_MFS-I-image-pb.pybdsf.gaul.fits` |
 | RFC 2026c | VLBI (S–K) | mas | `rfc_2026c_cat.txt` (+ `rfc_2026c_cross_match.txt` NED `type`) |
+| ATNF | pulsars | timing (~1″) | `psrcat/psrcat.db` (`download_atnf_catalog()`) |
 | GLEAM EG | 72–231 MHz (20×) | ~2′ | `GLEAM_EGC_v2.fits` (CDS VIII/100; Dec≤+30°) |
 | eRASS:3 | X-ray | `POS_ERR` (~1–12″) | `eRASSc3_Main_LS10_Public_*.fits` |
 | NED-LVS | hosts | position+diameter | `NEDLVS_current.fits` |
@@ -653,6 +654,7 @@ notebooks in `notebooks/README.md` (that file currently lags: it omits
 | `metacatalog_spectral_modeling.ipynb` | Prefer radio spectral product or create it; Taylor SED (LWA ± surveys); `FLUX_SCALE="auto"` |
 | `radio_crossmatch.ipynb` | Optional: quality-filter fusion, attach VLSSR/NVSS/RACS(mid/low2/high)/VLASS/LoDeSS/GLEAM → `metacatalog_spectral.parquet` + unique associations; PSF cascade VLSSR→NVSS→RACS→VLASS (LoDeSS attach-only); RFC position QA + NED-type classification associations; LWA flux QA uses `Total_flux_cal_*` when calibrated; RACS via `python -m lwa_catalog.analyze.racs download` |
 | `optical_crossmatch.ipynb` | Prefer spectral `match_*`; NED-LVS + MilliQUAS + DES redMaPPer + UNVEIL → associations |
+| `pulsar_crossmatch.ipynb` | ATNF Pulsar Catalogue → PUMA associations (`catalog=ATNF`, `class_harmonized=pulsar`); `download_atnf_catalog()` → `/fast/claw/catalogs/psrcat/psrcat.db` |
 | `xray_crossmatch.ipynb` | Prefer spectral `match_*`; eRASS:3 / Freund / Xu / 2RXS / TeVCat → associations; in-memory class pie + sky QA |
 | `metacatalog_classifications.ipynb` | Harmonize associations, flag conflicts, class pies / stacked bars |
 | `galaxy_spectral_analysis.ipynb` | Read-only `class_harmonized == "galaxy"` study: stored-fit distribution, subband drop-outs / per-telescope residuals; all-source interactive α_high (HF LWA → VLASS/NVSS/RACS/GLEAM≥151) vs α_low plane coloured by harmonized class + SED; NED-LVS radio–SFR at **LWA 78 MHz** (host table cut to unique NEDLVS associations with sep ≤ 20″ and z ≤ 0.01 — unrestricted matches are ≈75% chance coincidences; unconfused measured `Total_flux_cal_78MHz`; all associations vs known dwarfs (M*<1e9), each vs Gürkan+18 at 150 MHz plus a Gürkan-slope (1.07) fit to the LWA points; §6a-ii predicted-detectable / nearby subsamples; §6a-iii reliable-selection L_78–SFR + L_78/SFR plots, no AGN filter) + SFG broken PL / mass, thermal-flattening α(78 MHz→GLEAM151), radio excess by α-plane quadrant (helpers local; writes nothing) |
