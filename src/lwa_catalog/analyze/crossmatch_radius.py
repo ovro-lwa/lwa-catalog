@@ -196,14 +196,15 @@ MILLIQUAS_REFERENCE_RADIUS_FIXED = CrossmatchRadiusSpec(
     mode="fixed",
     fixed_arcsec=MILLIQUAS_POSITION_ERROR_DEFAULT_ARCSEC,
 )
-# ATNF pulsars: fixed 1″ timing-position gate (LWA beam dominates the sep cut).
-ATNF_REFERENCE_RADIUS_FIXED = CrossmatchRadiusSpec(
-    mode="fixed",
-    fixed_arcsec=ATNF_POSITION_ERROR_DEFAULT_ARCSEC,
-)
+# ATNF pulsars: per-source E_RA/E_DEC from psrcat RA_error / Dec_error
+# (seconds of time / arcsec → degrees on load); 1″ fallback when missing.
 ATNF_REFERENCE_RADIUS_LOCALIZATION = CrossmatchRadiusSpec(
     mode="localization",
     default_arcsec=ATNF_POSITION_ERROR_DEFAULT_ARCSEC,
+)
+ATNF_REFERENCE_RADIUS_FIXED = CrossmatchRadiusSpec(
+    mode="fixed",
+    fixed_arcsec=ATNF_POSITION_ERROR_DEFAULT_ARCSEC,
 )
 # UNVEIL VLASS2 side: per-row E_RA/E_DEC (deg) with VLASS-beam fallback.
 UNVEIL_REFERENCE_RADIUS_LOCALIZATION = CrossmatchRadiusSpec(

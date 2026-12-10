@@ -229,7 +229,7 @@ def test_analyze_rfc_exports() -> None:
 def test_analyze_atnf_exports() -> None:
     from lwa_catalog.analyze import (
         ASSOCIATION_SPEC_ATNF,
-        ATNF_REFERENCE_RADIUS_FIXED,
+        ATNF_REFERENCE_RADIUS_LOCALIZATION,
         AtnfMatchConfig,
         AtnfMatchResult,
         download_atnf_catalog,
@@ -243,9 +243,10 @@ def test_analyze_atnf_exports() -> None:
     assert callable(match_catalog_to_atnf)
     assert callable(summarize_atnf_match)
     assert AtnfMatchConfig().target == "metacatalog"
+    assert AtnfMatchConfig().reference_radius.mode == "localization"
     assert hasattr(AtnfMatchResult, "__dataclass_fields__")
     assert ASSOCIATION_SPEC_ATNF.catalog == "ATNF"
-    assert ATNF_REFERENCE_RADIUS_FIXED.mode == "fixed"
+    assert ATNF_REFERENCE_RADIUS_LOCALIZATION.mode == "localization"
 
 
 def test_analyze_erass3_exports() -> None:

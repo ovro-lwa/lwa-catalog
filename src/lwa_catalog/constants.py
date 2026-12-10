@@ -229,8 +229,8 @@ ATNF_DOWNLOAD_URL: str = (
 ATNF_CATALOG_DIR: Path = REFERENCE_CATALOGS_DIR / "psrcat"
 ATNF_DEFAULT_PATH: Path = ATNF_CATALOG_DIR / "psrcat.db"
 ATNF_TARBALL_DEFAULT_PATH: Path = ATNF_CATALOG_DIR / "psrcat_pkg.tar.gz"
-# Typical timing-position 1σ when per-source RAJ/DECJ errors are absent (arcsec).
-# Match gate is LWA-beam dominated; this value feeds PUMA reference σ.
+# Fallback 1σ when psrcat RAJ/DECJ last-digit errors (RA_error / Dec_error) are
+# absent. Match gate is still LWA-beam dominated for most rows.
 ATNF_POSITION_ERROR_DEFAULT_ARCSEC: float = 1.0
 
 # MilliQUAS (Flesch) all-sky quasar/AGN catalog. Operator file is FITS despite

@@ -20,7 +20,7 @@ from astropy import units as u
 from astropy.coordinates import BarycentricMeanEcliptic, SkyCoord
 
 from lwa_catalog.analyze.crossmatch_radius import (
-    ATNF_REFERENCE_RADIUS_FIXED,
+    ATNF_REFERENCE_RADIUS_LOCALIZATION,
     LWA_CROSSMATCH_RADIUS_BEAM,
     CrossmatchRadiusSpec,
     apply_match_radius,
@@ -37,7 +37,6 @@ from lwa_catalog.create.merge import associate_catalogs
 
 AtnfTarget = Literal["metacatalog"]
 
-_PSRCAT_KEY_RE = re.compile(r"^([A-Z0-9_]+)\s+(\S+)")
 _PSRCAT_BLOCK_RE = re.compile(r"\n@.*\n")
 
 ATNF_LOAD_COLUMNS: tuple[str, ...] = (
@@ -48,6 +47,8 @@ ATNF_LOAD_COLUMNS: tuple[str, ...] = (
     "DEC",
     "E_RA",
     "E_DEC",
+    "RA_error",
+    "Dec_error",
     "P0_s",
     "DM",
     "S400_mJy",
@@ -58,6 +59,11 @@ ATNF_LOAD_COLUMNS: tuple[str, ...] = (
     "class_native",
 )
 
+# psrcat line: KEYWORD value [last-digit-error] [ref...]
+_PSRCAT_LINE_RE = re.compile(
+    r"^([A-Z0-9_]+)\s+(\S+)(?:\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?))?"
+)
+
 
 @dataclass(frozen=True)
 class AtnfMatchConfig:
@@ -66,7 +72,8 @@ class AtnfMatchConfig:
     catalog_path: Path = ATNF_DEFAULT_PATH
     target: AtnfTarget = "metacatalog"
     lwa_radius: CrossmatchRadiusSpec = LWA_CROSSMATCH_RADIUS_BEAM
-    reference_radius: CrossmatchRadiusSpec = ATNF_REFERENCE_RADIUS_FIXED
+    # Per-source ``E_RA``/``E_DEC`` from psrcat ``RA_error``/``Dec_error``.
+    reference_radius: CrossmatchRadiusSpec = ATNF_REFERENCE_RADIUS_LOCALIZATION
     # Optional Declination floor for LWA-visible sky (e.g. ``-40``); ``None`` keeps all.
     dec_min_deg: float | None = None
 
@@ -136,55 +143,162 @@ def download_atnf_catalog(
     return out
 
 
-def _psrcat_first_value(block: str) -> dict[str, str]:
-    """Parse the first value for each keyword in one ``psrcat.db`` object block."""
-    rec: dict[str, str] = {}
+def _last_digit_error(value_str: str, err_token: str) -> float:
+    """Convert a psrcat last-quoted-digit error into an absolute uncertainty.
+
+    Matches the ATNF / psrqpy convention: integer ``N`` means ``N`` units in the
+    last decimal place of *value_str* (sexagesimal uses the field after the
+    final ``:``). Tokens that already look absolute (sign or decimal point)
+    are returned as ``abs(float)``.
+    """
+    err_token = str(err_token).strip()
+    if not err_token:
+        return float("nan")
+    try:
+        err_raw = float(err_token)
+    except ValueError:
+        return float("nan")
+    if not np.isfinite(err_raw):
+        return float("nan")
+    if err_token[0] == "-" or "." in err_token:
+        return abs(err_raw)
+
+    val = str(value_str).split(":")[-1]
+    parts = re.split(r"[eEdD]", val)
+    scale = 1.0
+    if len(parts) == 2:
+        try:
+            scale = 10.0 ** (-int(parts[1]))
+        except ValueError:
+            return float("nan")
+    mantissa = parts[0]
+    try:
+        float(mantissa)
+    except ValueError:
+        return float("nan")
+    dp = mantissa.find(".")
+    if dp != -1:
+        scale *= 10.0 ** (len(mantissa) - dp - 1)
+    return abs(err_raw) / scale
+
+
+def _psrcat_first_fields(block: str) -> dict[str, tuple[str, float]]:
+    """Parse first value (+ optional last-digit error) per keyword in a block."""
+    rec: dict[str, tuple[str, float]] = {}
     for line in block.splitlines():
         if not line or line.startswith("#"):
             continue
-        match = _PSRCAT_KEY_RE.match(line)
+        match = _PSRCAT_LINE_RE.match(line)
         if match is None:
             continue
-        rec.setdefault(match.group(1), match.group(2))
+        key = match.group(1)
+        if key in rec:
+            continue
+        value = match.group(2)
+        err = float("nan")
+        if match.group(3) is not None:
+            err = _last_digit_error(value, match.group(3))
+        rec[key] = (value, err)
     return rec
 
 
+def _equatorial_errors_deg(
+    *,
+    raj: str | None,
+    raj_err: float,
+    decj: str | None,
+    decj_err: float,
+    elong_err: float = float("nan"),
+    elat_err: float = float("nan"),
+) -> tuple[float, float, float, float]:
+    """Return ``(E_RA_deg, E_DEC_deg, RA_error_s, Dec_error_arcsec)``.
+
+    psrcat / HEASARC units: ``RA_error`` is seconds of time; ``Dec_error`` is
+    arcseconds. ``E_RA``/``E_DEC`` are degrees for localization / PUMA.
+    """
+    ra_err_s = float("nan")
+    dec_err_as = float("nan")
+    if np.isfinite(raj_err) and raj_err > 0.0 and raj is not None:
+        # Last-digit error on RAJ seconds field → seconds of time.
+        ra_err_s = float(raj_err)
+    if np.isfinite(decj_err) and decj_err > 0.0 and decj is not None:
+        # Last-digit error on DECJ seconds field → arcseconds.
+        dec_err_as = float(decj_err)
+
+    # Ecliptic-only rows: ELONG/ELAT errors are already in degrees.
+    if not np.isfinite(ra_err_s) and np.isfinite(elong_err) and elong_err > 0.0:
+        e_ra_deg = float(elong_err)
+        ra_err_s = e_ra_deg * 3600.0 / 15.0
+    else:
+        e_ra_deg = ra_err_s * 15.0 / 3600.0 if np.isfinite(ra_err_s) else float("nan")
+
+    if not np.isfinite(dec_err_as) and np.isfinite(elat_err) and elat_err > 0.0:
+        e_dec_deg = float(elat_err)
+        dec_err_as = e_dec_deg * 3600.0
+    else:
+        e_dec_deg = dec_err_as / 3600.0 if np.isfinite(dec_err_as) else float("nan")
+
+    return e_ra_deg, e_dec_deg, ra_err_s, dec_err_as
+
+
 def _parse_psrcat_db(path: Path) -> pd.DataFrame:
-    """Parse ATNF ``psrcat.db`` into a position table (target_samples loader)."""
+    """Parse ATNF ``psrcat.db`` into a position table with RA/Dec errors."""
     text = path.read_text(encoding="latin1")
     rows: list[dict[str, object]] = []
     for block in _PSRCAT_BLOCK_RE.split(text):
-        rec = _psrcat_first_value(block)
-        psrj = str(rec.get("PSRJ", "") or "").strip()
-        psrb = str(rec.get("PSRB", "") or "").strip()
+        rec = _psrcat_first_fields(block)
+        psrj = str(rec.get("PSRJ", ("", float("nan")))[0] or "").strip()
+        psrb = str(rec.get("PSRB", ("", float("nan")))[0] or "").strip()
         name = psrj or psrb
         if not name:
             continue
 
+        raj = rec.get("RAJ", (None, float("nan")))[0]
+        decj = rec.get("DECJ", (None, float("nan")))[0]
+        raj_err = rec.get("RAJ", ("", float("nan")))[1]
+        decj_err = rec.get("DECJ", ("", float("nan")))[1]
+        elong = rec.get("ELONG", (None, float("nan")))[0]
+        elat = rec.get("ELAT", (None, float("nan")))[0]
+        elong_err = rec.get("ELONG", ("", float("nan")))[1]
+        elat_err = rec.get("ELAT", ("", float("nan")))[1]
+
         ra = dec = float("nan")
-        if "RAJ" in rec and "DECJ" in rec:
+        if raj and decj:
             sky = SkyCoord(
-                rec["RAJ"],
-                rec["DECJ"],
+                raj,
+                decj,
                 unit=(u.hourangle, u.deg),
                 frame="icrs",
             )
             ra, dec = float(sky.ra.deg), float(sky.dec.deg)
-        elif "ELONG" in rec and "ELAT" in rec:
+        elif elong is not None and elat is not None:
             sky = SkyCoord(
-                lon=float(rec["ELONG"]) * u.deg,
-                lat=float(rec["ELAT"]) * u.deg,
+                lon=float(elong) * u.deg,
+                lat=float(elat) * u.deg,
                 frame=BarycentricMeanEcliptic(),
             ).icrs
             ra, dec = float(sky.ra.deg), float(sky.dec.deg)
+            raj = decj = None
         else:
             continue
 
-        p0 = rec.get("P0")
-        if p0 is None and "F0" in rec:
-            f0 = float(rec["F0"])
-            p0 = f"{1.0 / f0:.12g}" if f0 else None
-        dist = rec.get("DIST") or rec.get("DIST_DM")
+        e_ra, e_dec, ra_err_s, dec_err_as = _equatorial_errors_deg(
+            raj=raj,
+            raj_err=raj_err,
+            decj=decj,
+            decj_err=decj_err,
+            elong_err=elong_err,
+            elat_err=elat_err,
+        )
+
+        p0_tok = rec.get("P0", (None, float("nan")))[0]
+        if p0_tok is None and "F0" in rec:
+            f0 = float(rec["F0"][0])
+            p0_tok = f"{1.0 / f0:.12g}" if f0 else None
+        dist_tok = (
+            rec.get("DIST", (None, float("nan")))[0]
+            or rec.get("DIST_DM", (None, float("nan")))[0]
+        )
         rows.append(
             {
                 "Name": name,
@@ -192,22 +306,40 @@ def _parse_psrcat_db(path: Path) -> pd.DataFrame:
                 "PSRB": psrb,
                 "RA": ra,
                 "DEC": dec,
-                "P0_s": pd.to_numeric(p0, errors="coerce"),
-                "DM": pd.to_numeric(rec.get("DM"), errors="coerce"),
-                "S400_mJy": pd.to_numeric(rec.get("S400"), errors="coerce"),
-                "S1400_mJy": pd.to_numeric(rec.get("S1400"), errors="coerce"),
-                "Dist_kpc": pd.to_numeric(dist, errors="coerce"),
-                "Type": str(rec.get("TYPE", "") or "").strip(),
-                "Assoc": str(rec.get("ASSOC", "") or "").strip(),
+                "E_RA": e_ra,
+                "E_DEC": e_dec,
+                "RA_error": ra_err_s,
+                "Dec_error": dec_err_as,
+                "P0_s": pd.to_numeric(p0_tok, errors="coerce"),
+                "DM": pd.to_numeric(
+                    rec.get("DM", (None, float("nan")))[0], errors="coerce"
+                ),
+                "S400_mJy": pd.to_numeric(
+                    rec.get("S400", (None, float("nan")))[0], errors="coerce"
+                ),
+                "S1400_mJy": pd.to_numeric(
+                    rec.get("S1400", (None, float("nan")))[0], errors="coerce"
+                ),
+                "Dist_kpc": pd.to_numeric(dist_tok, errors="coerce"),
+                "Type": str(rec.get("TYPE", ("", float("nan")))[0] or "").strip(),
+                "Assoc": str(rec.get("ASSOC", ("", float("nan")))[0] or "").strip(),
             }
         )
     return pd.DataFrame(rows)
 
 
 def _finalize_atnf_frame(df: pd.DataFrame) -> pd.DataFrame:
-    """Normalize columns / dtypes and attach default position errors."""
+    """Normalize columns / dtypes; fill missing position errors with the default."""
     out = df.copy()
-    rename = {"name": "Name", "ra": "RA", "dec": "DEC"}
+    rename = {
+        "name": "Name",
+        "ra": "RA",
+        "dec": "DEC",
+        "RA_Error": "RA_error",
+        "Dec_Error": "Dec_error",
+        "RAERR": "RA_error",
+        "DECERR": "Dec_error",
+    }
     out = out.rename(columns={k: v for k, v in rename.items() if k in out.columns})
 
     if "Name" not in out.columns:
@@ -231,28 +363,51 @@ def _finalize_atnf_frame(df: pd.DataFrame) -> pd.DataFrame:
     for col in ("PSRJ", "PSRB", "Type", "Assoc"):
         if col in out.columns:
             out[col] = out[col].astype(str).str.strip()
-        elif col in ("PSRJ", "PSRB"):
-            out[col] = ""
-        elif col == "Type":
-            out[col] = ""
         else:
             out[col] = ""
 
-    for col in ("P0_s", "DM", "S400_mJy", "S1400_mJy", "Dist_kpc"):
+    for col in ("P0_s", "DM", "S400_mJy", "S1400_mJy", "Dist_kpc", "RA_error", "Dec_error"):
         if col in out.columns:
             out[col] = pd.to_numeric(out[col], errors="coerce")
         else:
             out[col] = np.nan
 
+    # Prefer already-degrees E_*; else convert HEASARC-style RA_error / Dec_error.
     err_deg = ATNF_POSITION_ERROR_DEFAULT_ARCSEC / 3600.0
-    if "E_RA" in out.columns and "E_DEC" in out.columns:
-        e_ra = pd.to_numeric(out["E_RA"], errors="coerce").to_numpy(dtype=float)
-        e_dec = pd.to_numeric(out["E_DEC"], errors="coerce").to_numpy(dtype=float)
-        e_ra = np.where(np.isfinite(e_ra) & (e_ra > 0.0), e_ra, err_deg)
-        e_dec = np.where(np.isfinite(e_dec) & (e_dec > 0.0), e_dec, err_deg)
-    else:
-        e_ra = np.full(len(out), err_deg, dtype=float)
-        e_dec = np.full(len(out), err_deg, dtype=float)
+    e_ra = (
+        pd.to_numeric(out["E_RA"], errors="coerce").to_numpy(dtype=float)
+        if "E_RA" in out.columns
+        else np.full(len(out), np.nan)
+    )
+    e_dec = (
+        pd.to_numeric(out["E_DEC"], errors="coerce").to_numpy(dtype=float)
+        if "E_DEC" in out.columns
+        else np.full(len(out), np.nan)
+    )
+    ra_err_s = pd.to_numeric(out["RA_error"], errors="coerce").to_numpy(dtype=float)
+    dec_err_as = pd.to_numeric(out["Dec_error"], errors="coerce").to_numpy(dtype=float)
+
+    from_ra = np.isfinite(ra_err_s) & (ra_err_s > 0.0)
+    from_dec = np.isfinite(dec_err_as) & (dec_err_as > 0.0)
+    need_ra = ~(np.isfinite(e_ra) & (e_ra > 0.0))
+    need_dec = ~(np.isfinite(e_dec) & (e_dec > 0.0))
+    e_ra = np.where(need_ra & from_ra, ra_err_s * 15.0 / 3600.0, e_ra)
+    e_dec = np.where(need_dec & from_dec, dec_err_as / 3600.0, e_dec)
+
+    # Back-fill native psrcat error columns when only E_* were supplied.
+    out["RA_error"] = np.where(
+        np.isfinite(ra_err_s) & (ra_err_s > 0.0),
+        ra_err_s,
+        np.where(np.isfinite(e_ra) & (e_ra > 0.0), e_ra * 3600.0 / 15.0, np.nan),
+    )
+    out["Dec_error"] = np.where(
+        np.isfinite(dec_err_as) & (dec_err_as > 0.0),
+        dec_err_as,
+        np.where(np.isfinite(e_dec) & (e_dec > 0.0), e_dec * 3600.0, np.nan),
+    )
+
+    e_ra = np.where(np.isfinite(e_ra) & (e_ra > 0.0), e_ra, err_deg)
+    e_dec = np.where(np.isfinite(e_dec) & (e_dec > 0.0), e_dec, err_deg)
     out["E_RA"] = e_ra
     out["E_DEC"] = e_dec
     out["class_native"] = "pulsar"
@@ -271,7 +426,10 @@ def load_atnf_catalog(path: Path | str | None = None) -> pd.DataFrame:
     Accepts the official ``psrcat.db``, or parquet/CSV with ``RA``/``DEC``
     (degrees) and ``Name`` (or ``PSRJ``/``PSRB``). Positions prefer ``RAJ``/
     ``DECJ``; ecliptic ``ELONG``/``ELAT`` are converted to ICRS when equatorial
-    coords are absent. Every row gets ``class_native="pulsar"``.
+    coords are absent. Last-digit errors on ``RAJ``/``DECJ`` become psrcat
+    ``RA_error`` (seconds of time) and ``Dec_error`` (arcsec), stored also as
+    ``E_RA``/``E_DEC`` in degrees (1″ fallback when missing). Every row gets
+    ``class_native="pulsar"``.
 
     Parameters
     ----------
@@ -360,7 +518,8 @@ def match_catalog_to_atnf(
 
     Matching uses ``associate_catalogs`` with configured
     :class:`~lwa_catalog.analyze.crossmatch_radius.CrossmatchRadiusSpec`
-    radii. The reference side defaults to a fixed 1″ gate; the LWA side
+    radii. The reference side defaults to localization from per-source
+    ``E_RA``/``E_DEC`` (psrcat ``RA_error``/``Dec_error``); the LWA side
     defaults to beam mode. Sky position prefers ``match_RA`` / ``match_DEC``
     when present.
     """
@@ -578,7 +737,7 @@ def summarize_atnf_match(result: AtnfMatchResult) -> str:
         f"Meta multi-ATNF (n>1):         {int(s['n_meta_multi_atnf']):6d}",
         f"Max ATNF hits per meta:        {int(s['meta_atnf_hits_max']):6d}",
         "",
-        "ATNF: Manchester et al. 2005 pulsar catalogue; class_native = pulsar.",
+        "ATNF: Manchester et al. 2005; E_RA/E_DEC from psrcat RA_error/Dec_error.",
     ]
     if result.warnings:
         lines.append("")

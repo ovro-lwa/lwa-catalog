@@ -89,13 +89,34 @@ def test_load_atnf_catalog_db(tmp_path: Path) -> None:
     _write_mini_atnf_db(db)
     df = load_atnf_catalog(db)
     assert len(df) == 3
-    assert set(["RA", "DEC", "Name", "E_RA", "E_DEC", "class_native"]).issubset(
-        df.columns
-    )
+    assert set(
+        ["RA", "DEC", "Name", "E_RA", "E_DEC", "RA_error", "Dec_error", "class_native"]
+    ).issubset(df.columns)
     assert (df["class_native"] == "pulsar").all()
     row = df.loc[df["Name"] == "J0040+2500"].iloc[0]
     assert abs(float(row["RA"]) - 10.0) < 0.01
     assert abs(float(row["DEC"]) - 25.0) < 0.01
+    # RAJ 00:40:00.0 ±1 last digit → 0.1 s of time; DecJ ±1 → 0.1 arcsec.
+    assert abs(float(row["RA_error"]) - 0.1) < 1e-9
+    assert abs(float(row["Dec_error"]) - 0.1) < 1e-9
+    assert abs(float(row["E_RA"]) - (0.1 * 15.0 / 3600.0)) < 1e-12
+    assert abs(float(row["E_DEC"]) - (0.1 / 3600.0)) < 1e-12
+
+
+def test_load_atnf_accepts_heasarc_error_columns(tmp_path: Path) -> None:
+    path = tmp_path / "atnf.parquet"
+    pd.DataFrame(
+        {
+            "Name": ["J0040+2500"],
+            "RA": [10.0],
+            "DEC": [25.0],
+            "RA_error": [0.2],  # seconds of time
+            "Dec_error": [0.5],  # arcsec
+        }
+    ).to_parquet(path, index=False)
+    df = load_atnf_catalog(path)
+    assert abs(float(df.iloc[0]["E_RA"]) - (0.2 * 15.0 / 3600.0)) < 1e-12
+    assert abs(float(df.iloc[0]["E_DEC"]) - (0.5 / 3600.0)) < 1e-12
 
 
 def test_load_atnf_catalog_parquet(tmp_path: Path) -> None:
