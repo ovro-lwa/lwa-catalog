@@ -386,14 +386,15 @@ both catalogs on **radio-adopted rows only** (`match_source != "LWA"`,
 gate on all rows had random-shift purity ≈0.27 NED-LVS / ≈0.57 MilliQuas; fixed
 15″ gives ≈0.87 / ≈0.97 (3σ_adopt was tried and rejected: ≈0.91 / ≈0.99 but
 ~40% fewer MilliQuas matches; `.agents/experiment-optical-association-purity.md`).
-RedMaPPer / UNVEIL still use the shared `LWA_MATCH_RADIUS`. NED-LVS and MilliQuas both
-prefer `match_RA`/`match_DEC` via `resolve_match_coordinates`. Do not
-reintroduce a separate hypot-σ matcher.
+RedMaPPer / UNVEIL still use the shared `LWA_MATCH_RADIUS`. Optical, X-ray, and
+TeV matchers prefer `match_RA`/`match_DEC` via `resolve_match_coordinates` when
+the spectral product carries them. Do not reintroduce a separate hypot-σ matcher.
 
-**LWA-centric astrometry.** Match on LWA `RA`/`DEC` + LWA `BMAJ`
-(`resolve_bmaj` / `BMAJ_match`). Surveys do not rewrite positions. Optical /
-cascade QA prefer `match_RA`/`match_DEC` when present
-(`catalog_match_frame(..., prefer_match_coordinates=True)`).
+**LWA-centric astrometry.** Top-level `RA`/`DEC` stay LWA; surveys do not rewrite
+them. Optical / X-ray / TeV / cascade QA prefer cascaded `match_RA`/`match_DEC`
+(+ `match_sigma_deg` in localization gates) when present
+(`catalog_match_frame(..., prefer_match_coordinates=True)`); notebooks load
+`metacatalog_spectral.parquet` via `USE_SPECTRAL_MATCH_POSITIONS` when available.
 
 Photometric attach (`attach_radio_surveys_to_metacatalog` in
 `analyze/survey_attach.py`):
@@ -416,6 +417,10 @@ Photometric attach (`attach_radio_surveys_to_metacatalog` in
 - Radio associations (`association_rows_from_survey_attach`) prefer the
   `puma_p_*` gate when the column exists; legacy tables fall back to
   `n_assoc==1`.
+- Optical / X-ray notebooks (`optical_crossmatch.ipynb`,
+  `xray_crossmatch.ipynb`) pass `ranking="puma"` into
+  `association_rows_from_match` (`ASSOCIATION_RANKING` / `PUMA_PROB_THRESH`);
+  library default remains `ranking="unique"` (`n_* == 1`).
 - **Never** `append_unmatched=True` for VLASS/NVSS (component tables would
   dominate).
 - **Never** `astrometry_from_highest_frequency` for this attach (VLASS
@@ -647,8 +652,8 @@ notebooks in `notebooks/README.md` (that file currently lags: it omits
 | `metacatalog_vlssr_qa.ipynb` | Blue completeness, over-split, multiplicity |
 | `metacatalog_spectral_modeling.ipynb` | Prefer radio spectral product or create it; Taylor SED (LWA ± surveys); `FLUX_SCALE="auto"` |
 | `radio_crossmatch.ipynb` | Optional: quality-filter fusion, attach VLSSR/NVSS/RACS(mid/low2/high)/VLASS/LoDeSS/GLEAM → `metacatalog_spectral.parquet` + unique associations; PSF cascade VLSSR→NVSS→RACS→VLASS (LoDeSS attach-only); RFC position QA + NED-type classification associations; LWA flux QA uses `Total_flux_cal_*` when calibrated; RACS via `python -m lwa_catalog.analyze.racs download` |
-| `optical_crossmatch.ipynb` | NED-LVS + MilliQUAS + DES redMaPPer → unique rows in `metacatalog_associations.parquet` |
-| `xray_crossmatch.ipynb` | eRASS:3 / Freund / Xu / 2RXS → associations; in-memory class pie + sky QA |
+| `optical_crossmatch.ipynb` | Prefer spectral `match_*`; NED-LVS + MilliQUAS + DES redMaPPer + UNVEIL → associations |
+| `xray_crossmatch.ipynb` | Prefer spectral `match_*`; eRASS:3 / Freund / Xu / 2RXS / TeVCat → associations; in-memory class pie + sky QA |
 | `metacatalog_classifications.ipynb` | Harmonize associations, flag conflicts, class pies / stacked bars |
 | `galaxy_spectral_analysis.ipynb` | Read-only `class_harmonized == "galaxy"` study: stored-fit distribution, subband drop-outs / per-telescope residuals; all-source interactive α_high (HF LWA → VLASS/NVSS/RACS/GLEAM≥151) vs α_low plane coloured by harmonized class + SED; NED-LVS radio–SFR at **LWA 78 MHz** (host table cut to unique NEDLVS associations with sep ≤ 20″ and z ≤ 0.01 — unrestricted matches are ≈75% chance coincidences; unconfused measured `Total_flux_cal_78MHz`; all associations vs known dwarfs (M*<1e9), each vs Gürkan+18 at 150 MHz plus a Gürkan-slope (1.07) fit to the LWA points; §6a-ii predicted-detectable / nearby subsamples; §6a-iii reliable-selection L_78–SFR + L_78/SFR plots, no AGN filter) + SFG broken PL / mass, thermal-flattening α(78 MHz→GLEAM151), radio excess by α-plane quadrant (helpers local; writes nothing) |
 | `cluster_spectral_analysis.ipynb` | `class_harmonized == "cluster"` scaffold: sample + flux cube; optional one-time MCXC common-name associations; interactive α_high vs α_low + SED (`alpha_sed_panel`, class filter defaults to galaxy cluster); no galaxy NED-LVS/SFR sections |

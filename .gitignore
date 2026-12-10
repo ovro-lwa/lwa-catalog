@@ -45,6 +45,14 @@ htmlcov/
 !tests/data/**/*.parquet
 # Parquet catalogs are the supported format — do not ignore *.parquet globally
 
+# Local toolchains / regenerable experiment outputs (not library source)
+.agents/tools/
+.agents/puma_external/
+.agents/**/experiment_*_results.json
+.agents/**/experiment_*_pilot.json
+nohup.out
+*.pybdsf.log
+
 # OS
 .DS_Store
 Thumbs.db
