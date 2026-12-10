@@ -260,7 +260,25 @@ def _catalog_match_frame(
     catalog: pd.DataFrame,
     spec: CrossmatchRadiusSpec,
 ) -> pd.DataFrame:
-    return catalog_match_frame(catalog, spec)
+    """Build match frame preferring cascaded ``match_RA``/``match_DEC``."""
+    return catalog_match_frame(catalog, spec, prefer_match_coordinates=True)
+
+
+def _sky_ra_dec_for_footprint(lwa: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
+    """RA/DEC for footprint cuts: prefer finite ``match_*``, else native."""
+    ra = pd.to_numeric(lwa.get("RA"), errors="coerce")
+    dec = pd.to_numeric(lwa.get("DEC"), errors="coerce")
+    if "match_RA" not in lwa.columns or "match_DEC" not in lwa.columns:
+        return ra, dec
+    mra = pd.to_numeric(lwa["match_RA"], errors="coerce")
+    mdec = pd.to_numeric(lwa["match_DEC"], errors="coerce")
+    use = np.isfinite(mra.to_numpy(dtype=float)) & np.isfinite(
+        mdec.to_numpy(dtype=float)
+    )
+    return (
+        pd.Series(np.where(use, mra, ra), index=lwa.index, dtype=float),
+        pd.Series(np.where(use, mdec, dec), index=lwa.index, dtype=float),
+    )
 
 
 def _footprint_mask_lwa(
@@ -269,11 +287,14 @@ def _footprint_mask_lwa(
     glon_min_deg: float,
     glon_max_deg: float,
 ) -> np.ndarray:
-    if lwa.empty or "RA" not in lwa.columns or "DEC" not in lwa.columns:
+    if lwa.empty:
+        return np.zeros(0, dtype=bool)
+    ra, dec = _sky_ra_dec_for_footprint(lwa)
+    if not np.isfinite(ra.to_numpy(dtype=float)).any():
         return np.zeros(len(lwa), dtype=bool)
     return in_erass3_footprint(
-        lwa["RA"],
-        lwa["DEC"],
+        ra,
+        dec,
         glon_min_deg=glon_min_deg,
         glon_max_deg=glon_max_deg,
     )

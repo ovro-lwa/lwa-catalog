@@ -368,7 +368,9 @@ def match_catalog_to_redmapper(
 
     ref_match = apply_match_radius(footprint, cfg.reference_radius)
     if lwa_match is None:
-        resolved_lwa_match = catalog_match_frame(target, cfg.lwa_radius)
+        resolved_lwa_match = catalog_match_frame(
+            target, cfg.lwa_radius, prefer_match_coordinates=True
+        )
     else:
         if len(lwa_match) != len(target):
             msg = (

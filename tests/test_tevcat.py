@@ -172,6 +172,58 @@ def test_match_catalog_to_tevcat_unique() -> None:
     assert rows.iloc[0]["class_native"] == "PWN"
 
 
+def test_match_uses_match_ra_dec_over_native() -> None:
+    """TeVCat association should use cascaded match_* coords when present."""
+    from lwa_catalog.analyze.crossmatch_radius import CrossmatchRadiusSpec
+
+    tev = _finalize_tevcat_frame(
+        pd.DataFrame(
+            [
+                _tev_row(
+                    tev_id=74,
+                    name="TeV J0534+220",
+                    ra=83.63,
+                    dec=22.01,
+                    source_type="PWN",
+                    size_x=0.05,
+                    size_y=0.05,
+                )
+            ]
+        )
+    )
+    meta = pd.DataFrame(
+        [
+            {
+                **_meta_row(meta_id=1, ra=90.0, dec=22.01, bmaj=0.01),
+                "match_RA": 83.63,
+                "match_DEC": 22.01,
+                "match_source": "NVSS",
+                "match_sigma_deg": 1.0 / 3600.0,
+            }
+        ]
+    )
+    tight = CrossmatchRadiusSpec(mode="fixed", fixed_arcsec=60.0)
+    hit = match_catalog_to_tevcat(
+        meta,
+        tevcat=tev,
+        config=TevcatMatchConfig(
+            lwa_radius=tight,
+            reference_radius=TEVCAT_REFERENCE_RADIUS_FIXED,
+        ),
+    )
+    assert int(hit.meta_flags.iloc[0]["n_tevcat"]) == 1
+
+    miss = match_catalog_to_tevcat(
+        meta.drop(columns=["match_RA", "match_DEC", "match_source", "match_sigma_deg"]),
+        tevcat=tev,
+        config=TevcatMatchConfig(
+            lwa_radius=tight,
+            reference_radius=TEVCAT_REFERENCE_RADIUS_FIXED,
+        ),
+    )
+    assert int(miss.meta_flags.iloc[0]["n_tevcat"]) == 0
+
+
 def test_harmonize_tevcat_classes() -> None:
     assert harmonize_class_native("TeVCat", "HBL") == "agn"
     assert harmonize_class_native("TeVCat", "FSRQ") == "agn"

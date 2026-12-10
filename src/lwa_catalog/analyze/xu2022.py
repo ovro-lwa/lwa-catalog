@@ -239,7 +239,8 @@ def _catalog_match_frame(
     catalog: pd.DataFrame,
     spec: CrossmatchRadiusSpec,
 ) -> pd.DataFrame:
-    return catalog_match_frame(catalog, spec)
+    """Build match frame preferring cascaded ``match_RA``/``match_DEC``."""
+    return catalog_match_frame(catalog, spec, prefer_match_coordinates=True)
 
 
 def _empty_summary() -> dict[str, float | int]:

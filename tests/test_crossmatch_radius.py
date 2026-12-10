@@ -103,6 +103,25 @@ def test_catalog_match_frame_applies_spec() -> None:
     assert frame.iloc[0]["BMAJ"] == pytest.approx(0.5)
 
 
+def test_catalog_match_frame_prefers_match_coordinates() -> None:
+    catalog = pd.DataFrame(
+        {
+            "RA": [10.0],
+            "DEC": [20.0],
+            "match_RA": [10.001],
+            "match_DEC": [20.002],
+            "BMAJ_match": [0.5],
+        }
+    )
+    native = catalog_match_frame(catalog, LWA_CROSSMATCH_RADIUS_BEAM)
+    prefer = catalog_match_frame(
+        catalog, LWA_CROSSMATCH_RADIUS_BEAM, prefer_match_coordinates=True
+    )
+    assert float(native.iloc[0]["RA"]) == pytest.approx(10.0)
+    assert float(prefer.iloc[0]["RA"]) == pytest.approx(10.001)
+    assert float(prefer.iloc[0]["DEC"]) == pytest.approx(20.002)
+
+
 def test_describe_crossmatch_radius_fixed() -> None:
     spec = CrossmatchRadiusSpec(mode="fixed", fixed_arcsec=45.0)
     assert "fixed 45" in describe_crossmatch_radius(spec)

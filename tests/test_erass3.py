@@ -168,6 +168,42 @@ def test_attach_erass3_prefers_highest_det_like(tmp_path) -> None:
     assert np.isfinite(attached.iloc[0]["sep_arcsec_eRASS3"])
 
 
+def test_match_uses_match_ra_dec_over_native(tmp_path) -> None:
+    """eRASS association should use cascaded match_* coords when present."""
+    from lwa_catalog.analyze.crossmatch_radius import CrossmatchRadiusSpec
+
+    path = tmp_path / "erass3.fits"
+    _write_mini_erass3_fits(path)
+    erass = load_erass3_catalog(path)
+    ra_w, dec_w = _galactic_to_icrs(270.0)
+    # Native LWA far from the western eRASS source; match_* on the source.
+    meta = pd.DataFrame(
+        [
+            {
+                **_meta_row(meta_id=1, ra=ra_w + 5.0, dec=dec_w, bmaj=0.01),
+                "match_RA": ra_w,
+                "match_DEC": dec_w,
+                "match_source": "VLASS",
+                "match_sigma_deg": 1.0 / 3600.0,
+            }
+        ]
+    )
+    tight = CrossmatchRadiusSpec(mode="fixed", fixed_arcsec=30.0)
+    hit = match_catalog_to_erass3(
+        meta,
+        erass3=erass.loc[erass["DET_LIKE_0"] == 20.0].reset_index(drop=True),
+        config=Erass3MatchConfig(catalog_path=path, lwa_radius=tight),
+    )
+    assert int(hit.meta_flags.iloc[0]["n_erass3"]) >= 1
+
+    miss = match_catalog_to_erass3(
+        meta.drop(columns=["match_RA", "match_DEC", "match_source", "match_sigma_deg"]),
+        erass3=erass.loc[erass["DET_LIKE_0"] == 20.0].reset_index(drop=True),
+        config=Erass3MatchConfig(catalog_path=path, lwa_radius=tight),
+    )
+    assert int(miss.meta_flags.iloc[0]["n_erass3"]) == 0
+
+
 def test_default_position_error_constant() -> None:
     assert ERASS3_POSITION_ERROR_DEFAULT_ARCSEC > 0.0
 
