@@ -4,8 +4,11 @@ Crossmatch notebooks write matches into ``metacatalog_associations.parquet`` via
 replace-by-``catalog``. For radio surveys attached with PUMA ranking, the gate
 is ``puma_p_{band} >=`` threshold (default 0.8) when that column exists; older
 tables without ``puma_p_*`` still use forward-unique ``n_assoc_{band} == 1``.
-Non-radio matchers keep their ``n_* == 1`` uniqueness. Harmonized labels and
-conflict flags are computed at aggregation time, not at write.
+Optical / X-ray / other match notebooks can pass ``ranking="puma"`` to
+:func:`association_rows_from_match` for the same positional accept gate among
+neighbors (library default remains ``ranking="unique"`` / ``n_* == 1``).
+Harmonized labels and conflict flags are computed at aggregation time, not at
+write.
 
 ``class_harmonized`` is a physical-object taxonomy (star, galaxy, agn, …).
 Radio-survey association rows (``RADIO_ASSOCIATION_CATALOGS``) remain domain
@@ -17,16 +20,49 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
 from astropy import units as u
 from astropy.coordinates import SkyCoord
 
-from lwa_catalog.analyze.puma_bayes import PumaBayesConfig
+from lwa_catalog.analyze.puma_bayes import (
+    PumaBayesConfig,
+    footprint_overlap_sr,
+    iso_sigma_from_errors,
+    scaled_density,
+    score_neighbors,
+    sigma_1d_deg_from_bmaj,
+)
+from lwa_catalog.constants import (
+    ERASS3_POSITION_ERROR_DEFAULT_ARCSEC,
+    FREUND2022_POSITION_ERROR_DEFAULT_ARCSEC,
+    MILLIQUAS_POSITION_ERROR_DEFAULT_ARCSEC,
+    NEDLVS_CATALOG_POSITION_SIGMA_ARCSEC,
+    RFC_POSITION_ERROR_DEFAULT_ARCSEC,
+    TWORXS_POSITION_ERROR_DEFAULT_ARCSEC,
+    UNVEIL_POSITION_ERROR_DEFAULT_ARCSEC,
+    VLASS_BMAJ_ARCSEC,
+)
 from lwa_catalog.io import read_table, write_table
 from lwa_catalog.paths import CatalogLayout
+
+# Default isotropic ref 1σ (arcsec) when E_RA/E_DEC / POS_ERR are missing.
+_MATCH_REF_SIG_DEFAULT_ARCSEC: dict[str, float] = {
+    "eRASS3": ERASS3_POSITION_ERROR_DEFAULT_ARCSEC,
+    "Freund2022": FREUND2022_POSITION_ERROR_DEFAULT_ARCSEC,
+    "2RXS": TWORXS_POSITION_ERROR_DEFAULT_ARCSEC,
+    "MilliQuas": MILLIQUAS_POSITION_ERROR_DEFAULT_ARCSEC,
+    "NEDLVS": NEDLVS_CATALOG_POSITION_SIGMA_ARCSEC,
+    "UNVEIL": UNVEIL_POSITION_ERROR_DEFAULT_ARCSEC,
+    "RFC": RFC_POSITION_ERROR_DEFAULT_ARCSEC,
+    "RedMaPPer": 10.0,
+    "Xu2022": 60.0,
+    "TeVCat": 60.0,
+    "MCXC": 60.0,
+    "VLASS": VLASS_BMAJ_ARCSEC,
+}
 
 ASSOCIATION_REQUIRED_COLUMNS: tuple[str, ...] = (
     "meta_id",
@@ -270,16 +306,137 @@ def _class_native_from_hit(hit: pd.Series, spec: CatalogAssociationSpec) -> str:
     return spec.catalog
 
 
+def _flag_sky_coords(flag: pd.Series) -> tuple[float, float]:
+    """Prefer cascaded ``match_RA``/``match_DEC`` when finite, else ``RA``/``DEC``."""
+    mra = float(pd.to_numeric(flag.get("match_RA"), errors="coerce"))
+    mdec = float(pd.to_numeric(flag.get("match_DEC"), errors="coerce"))
+    if np.isfinite(mra) and np.isfinite(mdec):
+        return mra, mdec
+    return (
+        float(pd.to_numeric(flag.get("RA"), errors="coerce")),
+        float(pd.to_numeric(flag.get("DEC"), errors="coerce")),
+    )
+
+
+def _lwa_sig_deg_from_flags(
+    meta_flags: pd.DataFrame,
+    config: PumaBayesConfig,
+) -> np.ndarray:
+    """1σ LWA proxy from flag columns (beam proxy, else match_sigma, else ~6′ beam)."""
+    n = len(meta_flags)
+    for col in ("BMAJ_precise", "BMAJ", "BMAJ_match"):
+        if col in meta_flags.columns:
+            b = pd.to_numeric(meta_flags[col], errors="coerce").to_numpy(float)
+            med = float(np.nanmedian(b)) if n else float("nan")
+            if not np.isfinite(med) or med <= 0.0:
+                med = 0.1
+            b = np.where(np.isfinite(b) & (b > 0.0), b, med)
+            return sigma_1d_deg_from_bmaj(
+                b, f_beam=config.f_beam, sigma_sys_arcsec=config.sigma_sys_arcsec
+            )
+    if "match_sigma_deg" in meta_flags.columns:
+        s = pd.to_numeric(meta_flags["match_sigma_deg"], errors="coerce").to_numpy(float)
+        default = float(
+            sigma_1d_deg_from_bmaj(
+                np.array([0.1]),
+                f_beam=config.f_beam,
+                sigma_sys_arcsec=config.sigma_sys_arcsec,
+            )[0]
+        )
+        return np.where(np.isfinite(s) & (s > 0.0), s, default)
+    return sigma_1d_deg_from_bmaj(
+        np.full(n, 0.1, dtype=float),
+        f_beam=config.f_beam,
+        sigma_sys_arcsec=config.sigma_sys_arcsec,
+    )
+
+
+def _footprint_sig_deg(footprint: pd.DataFrame, catalog: str) -> np.ndarray:
+    """Isotropic ref 1σ (degrees) from POS_ERR / E_RA·E_DEC / catalog default."""
+    default_as = float(_MATCH_REF_SIG_DEFAULT_ARCSEC.get(catalog, 3.0))
+    default_deg = default_as / 3600.0
+    n = len(footprint)
+    if "POS_ERR" in footprint.columns:
+        # eRASS:3 Main POS_ERR is arcsec.
+        pos = pd.to_numeric(footprint["POS_ERR"], errors="coerce").to_numpy(float)
+        out = np.full(n, default_deg, dtype=float)
+        ok = np.isfinite(pos) & (pos > 0.0)
+        out[ok] = pos[ok] / 3600.0
+        return out
+    if "E_RA" in footprint.columns and "E_DEC" in footprint.columns:
+        return iso_sigma_from_errors(
+            pd.to_numeric(footprint["E_RA"], errors="coerce").to_numpy(float),
+            pd.to_numeric(footprint["E_DEC"], errors="coerce").to_numpy(float),
+            default_deg,
+        )
+    return np.full(n, default_deg, dtype=float)
+
+
+def _hit_ref_coords(
+    hit: pd.Series,
+    spec: CatalogAssociationSpec,
+) -> tuple[float, float]:
+    ref_ra = float(pd.to_numeric(hit.get(spec.ref_ra_column), errors="coerce"))
+    ref_dec = float(pd.to_numeric(hit.get(spec.ref_dec_column), errors="coerce"))
+    if not (np.isfinite(ref_ra) and np.isfinite(ref_dec)):
+        ref_ra = float(pd.to_numeric(hit.get("RA"), errors="coerce"))
+        ref_dec = float(pd.to_numeric(hit.get("DEC"), errors="coerce"))
+    return ref_ra, ref_dec
+
+
+def _association_record_from_hit(
+    flag: pd.Series,
+    hit: pd.Series,
+    spec: CatalogAssociationSpec,
+    *,
+    meta_ra: float,
+    meta_dec: float,
+    puma_p: float | None = None,
+) -> dict[str, Any]:
+    ref_ra, ref_dec = _hit_ref_coords(hit, spec)
+    class_native = _class_native_from_hit(hit, spec)
+    row: dict[str, Any] = {
+        "meta_id": int(flag["meta_id"]),
+        "catalog": spec.catalog,
+        "ref_id": _ref_id_from_hit(hit, spec, ref_ra, ref_dec),
+        "ref_ra": ref_ra,
+        "ref_dec": ref_dec,
+        "class_native": class_native,
+        "sep_arcsec": _sep_arcsec(meta_ra, meta_dec, ref_ra, ref_dec),
+        "n_ref": 1,
+    }
+    if spec.class_detail_column and spec.class_detail_column in hit.index:
+        detail = _as_str(hit.get(spec.class_detail_column))
+        if detail:
+            row["class_native_detail"] = detail
+    if puma_p is not None and np.isfinite(puma_p):
+        row["puma_p"] = float(puma_p)
+    return row
+
+
 def association_rows_from_match(
     meta_flags: pd.DataFrame,
     footprint: pd.DataFrame,
     spec: CatalogAssociationSpec,
+    *,
+    ranking: Literal["unique", "puma"] = "unique",
+    puma_config: PumaBayesConfig | None = None,
+    prob_thresh: float | None = None,
 ) -> pd.DataFrame:
-    """Build unique-only association rows from match ``meta_flags`` + footprint.
+    """Build association rows from match ``meta_flags`` + footprint.
 
-    Keeps rows with ``meta_flags[n_col] == 1``, takes the first position index
-    from ``positions_col``, and fills the associations schema.
+    Parameters
+    ----------
+    ranking
+        ``"unique"`` (default): keep ``n_col == 1`` and the first position index
+        (legacy). ``"puma"``: among all neighbors in ``positions_col``, store the
+        best positional ``P(H|D)`` when ``P >=`` threshold (default 0.8).
+    puma_config / prob_thresh
+        Used only when ``ranking="puma"``. ``prob_thresh`` overrides
+        ``puma_config.prob_thresh`` when set.
     """
+    if ranking not in ("unique", "puma"):
+        raise ValueError(f"ranking must be 'unique' or 'puma', got {ranking!r}")
     if meta_flags is None or meta_flags.empty:
         return empty_associations_frame()
     if "meta_id" not in meta_flags.columns:
@@ -291,46 +448,112 @@ def association_rows_from_match(
     if spec.positions_col not in meta_flags.columns:
         msg = f"meta_flags missing positions column {spec.positions_col!r}"
         raise ValueError(msg)
-
-    unique = meta_flags.loc[
-        pd.to_numeric(meta_flags[spec.n_col], errors="coerce").fillna(0).astype(int) == 1
-    ]
-    if unique.empty or footprint is None or footprint.empty:
+    if footprint is None or footprint.empty:
         return empty_associations_frame()
 
     fp = footprint.reset_index(drop=True)
-    records: list[dict[str, Any]] = []
-    for _, flag in unique.iterrows():
+
+    if ranking == "unique":
+        work = meta_flags.loc[
+            pd.to_numeric(meta_flags[spec.n_col], errors="coerce").fillna(0).astype(int)
+            == 1
+        ]
+        if work.empty:
+            return empty_associations_frame()
+        records: list[dict[str, Any]] = []
+        for _, flag in work.iterrows():
+            positions = flag.get(spec.positions_col, [])
+            if not isinstance(positions, (list, tuple)) or not positions:
+                continue
+            pos = int(positions[0])
+            if pos < 0 or pos >= len(fp):
+                continue
+            meta_ra, meta_dec = _flag_sky_coords(flag)
+            records.append(
+                _association_record_from_hit(
+                    flag,
+                    fp.iloc[pos],
+                    spec,
+                    meta_ra=meta_ra,
+                    meta_dec=meta_dec,
+                )
+            )
+        if not records:
+            return empty_associations_frame()
+        out = pd.DataFrame.from_records(records)
+        validate_associations(out)
+        return out.reset_index(drop=True)
+
+    cfg = puma_config or PumaBayesConfig()
+    thresh = float(cfg.prob_thresh if prob_thresh is None else prob_thresh)
+    if not (0.0 < thresh <= 1.0):
+        raise ValueError("prob_thresh must be in (0, 1]")
+
+    work = meta_flags.loc[
+        pd.to_numeric(meta_flags[spec.n_col], errors="coerce").fillna(0).astype(int) >= 1
+    ].copy()
+    if work.empty:
+        return empty_associations_frame()
+
+    # Build hit map + coordinate arrays for score_neighbors.
+    hits: dict[int, list[int]] = {}
+    base_ra = np.empty(len(work), dtype=float)
+    base_dec = np.empty(len(work), dtype=float)
+    work = work.reset_index(drop=True)
+    for i, flag in work.iterrows():
         positions = flag.get(spec.positions_col, [])
-        if not isinstance(positions, (list, tuple)) or not positions:
+        js: list[int] = []
+        if isinstance(positions, (list, tuple)):
+            for p in positions:
+                jj = int(p)
+                if 0 <= jj < len(fp):
+                    js.append(jj)
+        hits[int(i)] = js
+        base_ra[i], base_dec[i] = _flag_sky_coords(flag)
+
+    base_sig = _lwa_sig_deg_from_flags(work, cfg)
+    # Footprint coords for scoring use RA/DEC (match geometry); stored ref may
+    # still come from spec.ref_* columns in the record builder.
+    other_ra = pd.to_numeric(fp["RA"], errors="coerce").to_numpy(float)
+    other_dec = pd.to_numeric(fp["DEC"], errors="coerce").to_numpy(float)
+    other_sig = _footprint_sig_deg(fp, spec.catalog)
+
+    dens_base = pd.DataFrame({"RA": base_ra, "DEC": base_dec})
+    dens_other = pd.DataFrame({"RA": other_ra, "DEC": other_dec})
+    nu_base = max(float(scaled_density(dens_base, cfg.ra_lim, cfg.dec_lim)), 1.0)
+    nu_other = max(float(scaled_density(dens_other, cfg.ra_lim, cfg.dec_lim)), 1.0)
+    omega = footprint_overlap_sr(cfg.dec_lim)
+    scores = score_neighbors(
+        base_ra,
+        base_dec,
+        base_sig,
+        other_ra,
+        other_dec,
+        other_sig,
+        hits,
+        nu_base=nu_base,
+        nu_other=nu_other,
+        omega_overlap_sr=omega,
+        config=cfg,
+    )
+
+    records = []
+    for i, flag in work.iterrows():
+        j_best = int(scores.best_j[i])
+        p_best = float(scores.best_p[i])
+        if j_best < 0 or not np.isfinite(p_best) or p_best < thresh:
             continue
-        pos = int(positions[0])
-        if pos < 0 or pos >= len(fp):
-            continue
-        hit = fp.iloc[pos]
-        meta_ra = float(pd.to_numeric(flag.get("RA"), errors="coerce"))
-        meta_dec = float(pd.to_numeric(flag.get("DEC"), errors="coerce"))
-        ref_ra = float(pd.to_numeric(hit.get(spec.ref_ra_column), errors="coerce"))
-        ref_dec = float(pd.to_numeric(hit.get(spec.ref_dec_column), errors="coerce"))
-        if not (np.isfinite(ref_ra) and np.isfinite(ref_dec)):
-            ref_ra = float(pd.to_numeric(hit.get("RA"), errors="coerce"))
-            ref_dec = float(pd.to_numeric(hit.get("DEC"), errors="coerce"))
-        class_native = _class_native_from_hit(hit, spec)
-        row: dict[str, Any] = {
-            "meta_id": int(flag["meta_id"]),
-            "catalog": spec.catalog,
-            "ref_id": _ref_id_from_hit(hit, spec, ref_ra, ref_dec),
-            "ref_ra": ref_ra,
-            "ref_dec": ref_dec,
-            "class_native": class_native,
-            "sep_arcsec": _sep_arcsec(meta_ra, meta_dec, ref_ra, ref_dec),
-            "n_ref": 1,
-        }
-        if spec.class_detail_column and spec.class_detail_column in hit.index:
-            detail = _as_str(hit.get(spec.class_detail_column))
-            if detail:
-                row["class_native_detail"] = detail
-        records.append(row)
+        meta_ra, meta_dec = float(base_ra[i]), float(base_dec[i])
+        records.append(
+            _association_record_from_hit(
+                flag,
+                fp.iloc[j_best],
+                spec,
+                meta_ra=meta_ra,
+                meta_dec=meta_dec,
+                puma_p=p_best,
+            )
+        )
 
     if not records:
         return empty_associations_frame()

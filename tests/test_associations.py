@@ -73,6 +73,73 @@ def test_association_rows_from_match_unique_only() -> None:
     assert rows.iloc[0]["class_native_detail"] == "QSO"
 
 
+def test_association_rows_from_match_puma_accepts_multi_hit() -> None:
+    from lwa_catalog.analyze.puma_bayes import PumaBayesConfig
+
+    # meta 2 has two neighbors; closer 'b' should win over farther 'c'.
+    footprint = pd.DataFrame(
+        {
+            "Name": ["a", "b", "c"],
+            "RA": [10.0, 11.0 + 3.0 / 3600.0, 11.0 + 80.0 / 3600.0],
+            "DEC": [20.0, 21.0, 21.0],
+            "class_primary": ["Q", "A", "S"],
+            "class_label": ["QSO", "AGN", "star"],
+        }
+    )
+    meta_flags = pd.DataFrame(
+        {
+            "meta_id": [1, 2],
+            "RA": [10.0, 11.0],
+            "DEC": [20.0, 21.0],
+            "BMAJ_match": [0.5, 0.5],
+            "n_milliquas": [1, 2],
+            "milliquas_positions": [[0], [1, 2]],
+        }
+    )
+    rows = association_rows_from_match(
+        meta_flags,
+        footprint,
+        ASSOCIATION_SPEC_MILLIQUAS,
+        ranking="puma",
+        puma_config=PumaBayesConfig(prob_thresh=0.5),
+    )
+    assert set(rows["meta_id"].astype(int)) == {1, 2}
+    row2 = rows.loc[rows["meta_id"] == 2].iloc[0]
+    assert row2["ref_id"] == "b"
+    assert float(row2["puma_p"]) >= 0.5
+
+
+def test_association_rows_from_match_puma_rejects_low_p() -> None:
+    from lwa_catalog.analyze.puma_bayes import PumaBayesConfig
+
+    footprint = pd.DataFrame(
+        {
+            "Name": ["far"],
+            "RA": [10.5],
+            "DEC": [20.0],
+            "class_primary": ["Q"],
+        }
+    )
+    meta_flags = pd.DataFrame(
+        {
+            "meta_id": [1],
+            "RA": [10.0],
+            "DEC": [20.0],
+            "BMAJ_match": [1.0],
+            "n_milliquas": [1],
+            "milliquas_positions": [[0]],
+        }
+    )
+    rows = association_rows_from_match(
+        meta_flags,
+        footprint,
+        ASSOCIATION_SPEC_MILLIQUAS,
+        ranking="puma",
+        puma_config=PumaBayesConfig(prob_thresh=0.8),
+    )
+    assert rows.empty
+
+
 def test_class_fallback_to_catalog_name() -> None:
     footprint = pd.DataFrame(
         {"2RXS": ["2RXS J1"], "RA": [180.0], "DEC": [40.0]}
