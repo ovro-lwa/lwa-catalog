@@ -97,6 +97,10 @@ class GammaCutout:
     hips: str
     smooth_fwhm_deg: float
     warnings: tuple[str, ...] = ()
+    # Presentation (defaults describe the Fermi HiPS σ-levels used by part 3).
+    legend_label: str = "γ-ray"
+    level_labels: tuple[str, ...] = ()  # empty: label levels as ``kσ`` from sigma/background
+    unit_label: str = "survey units"
 
     @property
     def peak_snr(self) -> float:
@@ -339,14 +343,19 @@ def plot_radio_gamma_overlay(
             cmap=contour_cmap,
             linewidths=1.5,
         )
-        k = (gamma.levels - gamma.background) / gamma.sigma
+        if gamma.level_labels and len(gamma.level_labels) == len(gamma.levels):
+            labels = list(gamma.level_labels)
+        else:
+            k = (gamma.levels - gamma.background) / gamma.sigma
+            labels = [f"{kk:g}σ" for kk in k]
+        colors = cs.get_cmap()(np.linspace(0.0, 1.0, len(labels)))
         handles = [
-            plt.Line2D([], [], color=c, lw=1.8, label=f"{kk:g}σ")
-            for c, kk in zip(cs.get_cmap()(np.linspace(0.0, 1.0, len(k))), k, strict=True)
+            plt.Line2D([], [], color=c, lw=1.8, label=lab)
+            for c, lab in zip(colors, labels, strict=True)
         ]
         ax.legend(
             handles=handles,
-            title=f"γ-ray ({gamma.smooth_fwhm_deg:g}° smooth)",
+            title=f"{gamma.legend_label} ({gamma.smooth_fwhm_deg:g}° smooth)",
             loc="upper right",
             fontsize=8,
             title_fontsize=8,
@@ -438,7 +447,7 @@ def plot_gamma_panel(
     hi = float(np.nanmax(gamma.smoothed))
     im = ax.imshow(gamma.smoothed, origin="lower", cmap=cmap, vmin=lo, vmax=max(hi, lo + 1e-12))
     cbar = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
-    cbar.set_label(f"{gamma.hips} (smoothed, survey units)")
+    cbar.set_label(f"{gamma.hips} (smoothed, {gamma.unit_label})")
     if gamma.levels.size:
         ax.contour(gamma.smoothed, levels=gamma.levels, colors="w", linewidths=0.8)
     ax.plot(

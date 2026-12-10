@@ -129,6 +129,7 @@ def test_attach_survey_picks_brightest_total_when_available() -> None:
         lwa_radius=CrossmatchRadiusSpec(mode="fixed", fixed_arcsec=3600.0),
         reference_radius=CrossmatchRadiusSpec(mode="fixed", fixed_arcsec=2.5),
         footprint_filter=False,
+        ranking="peak_flux",
     )
     row = out.iloc[0]
     assert int(row["n_assoc_VLASS"]) == 2
@@ -151,10 +152,105 @@ def test_attach_survey_picks_brightest_of_multiple_hits() -> None:
         lwa_radius=CrossmatchRadiusSpec(mode="fixed", fixed_arcsec=3600.0),
         reference_radius=CrossmatchRadiusSpec(mode="fixed", fixed_arcsec=45.0),
         footprint_filter=False,
+        ranking="peak_flux",
     )
     row = out.iloc[0]
     assert int(row["n_assoc_NVSS"]) == 2
     assert float(row["Peak_flux_NVSS"]) == 0.08
+
+
+def test_attach_survey_puma_prefers_closer_over_brighter() -> None:
+    from lwa_catalog.analyze.puma_bayes import PumaBayesConfig
+
+    meta = pd.DataFrame([_meta_row(bmaj=1.0)])
+    # Closer faint neighbor vs farther bright neighbor
+    nvss = pd.DataFrame(
+        [
+            {
+                "RA": 10.0 + 5.0 / 3600.0,
+                "DEC": 20.0,
+                "Peak_intensity": 0.01,
+                "BMAJ": NVSS_BMAJ_DEG,
+            },
+            {
+                "RA": 10.0 + 80.0 / 3600.0,
+                "DEC": 20.0,
+                "Peak_intensity": 0.5,
+                "BMAJ": NVSS_BMAJ_DEG,
+            },
+        ]
+    )
+    out = attach_survey_to_metacatalog(
+        meta,
+        nvss,
+        "NVSS",
+        lwa_radius=CrossmatchRadiusSpec(mode="fixed", fixed_arcsec=3600.0),
+        reference_radius=CrossmatchRadiusSpec(mode="fixed", fixed_arcsec=45.0),
+        footprint_filter=False,
+        ranking="puma",
+        puma_config=PumaBayesConfig(prob_thresh=0.5),
+    )
+    row = out.iloc[0]
+    assert int(row["n_assoc_NVSS"]) == 2
+    assert float(row["Peak_flux_NVSS"]) == 0.01
+    assert float(row["puma_p_NVSS"]) >= 0.5
+
+
+def test_attach_survey_puma_below_threshold_keeps_nan_flux() -> None:
+    from lwa_catalog.analyze.puma_bayes import PumaBayesConfig
+
+    meta = pd.DataFrame([_meta_row(bmaj=1.0)])
+    # Half-degree offset → Bayes factor underflows to ~0 → P≈0, still inside a
+    # huge fixed match gate so n_assoc stays 1.
+    nvss = pd.DataFrame(
+        [
+            {
+                "RA": 10.5,
+                "DEC": 20.0,
+                "Peak_intensity": 0.08,
+                "BMAJ": NVSS_BMAJ_DEG,
+            },
+        ]
+    )
+    out = attach_survey_to_metacatalog(
+        meta,
+        nvss,
+        "NVSS",
+        lwa_radius=CrossmatchRadiusSpec(mode="fixed", fixed_arcsec=7200.0),
+        reference_radius=CrossmatchRadiusSpec(mode="fixed", fixed_arcsec=45.0),
+        footprint_filter=False,
+        ranking="puma",
+        puma_config=PumaBayesConfig(prob_thresh=0.8),
+    )
+    row = out.iloc[0]
+    assert int(row["n_assoc_NVSS"]) == 1
+    assert np.isnan(float(row["Peak_flux_NVSS"]))
+    assert float(row["puma_p_NVSS"]) < 0.8
+    assert "NVSS" not in str(row["bands_present"])
+
+
+def test_attach_survey_default_ranking_is_puma() -> None:
+    meta = pd.DataFrame([_meta_row()])
+    nvss = pd.DataFrame(
+        [
+            {
+                "RA": 10.01,
+                "DEC": 20.0,
+                "Peak_intensity": 0.04,
+                "BMAJ": NVSS_BMAJ_DEG,
+            },
+        ]
+    )
+    out = attach_survey_to_metacatalog(
+        meta,
+        nvss,
+        "NVSS",
+        lwa_radius=CrossmatchRadiusSpec(mode="fixed", fixed_arcsec=1800.0),
+        reference_radius=CrossmatchRadiusSpec(mode="fixed", fixed_arcsec=45.0),
+        footprint_filter=False,
+    )
+    assert "puma_p_NVSS" in out.columns
+    assert float(out.iloc[0]["Peak_flux_NVSS"]) == 0.04
 
 
 def test_attach_survey_respects_small_match_radius() -> None:

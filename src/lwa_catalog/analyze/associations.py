@@ -1,8 +1,11 @@
 """Long-form metacatalog↔survey associations for classification aggregation.
 
-Crossmatch notebooks write unique matches (``n_* == 1`` / ``n_assoc_* == 1``)
-into ``metacatalog_associations.parquet`` via replace-by-``catalog``. Harmonized
-labels and conflict flags are computed at aggregation time, not at write.
+Crossmatch notebooks write matches into ``metacatalog_associations.parquet`` via
+replace-by-``catalog``. For radio surveys attached with PUMA ranking, the gate
+is ``puma_p_{band} >=`` threshold (default 0.8) when that column exists; older
+tables without ``puma_p_*`` still use forward-unique ``n_assoc_{band} == 1``.
+Non-radio matchers keep their ``n_* == 1`` uniqueness. Harmonized labels and
+conflict flags are computed at aggregation time, not at write.
 
 ``class_harmonized`` is a physical-object taxonomy (star, galaxy, agn, …).
 Radio-survey association rows (``RADIO_ASSOCIATION_CATALOGS``) remain domain
@@ -21,6 +24,7 @@ import pandas as pd
 from astropy import units as u
 from astropy.coordinates import SkyCoord
 
+from lwa_catalog.analyze.puma_bayes import PumaBayesConfig
 from lwa_catalog.io import read_table, write_table
 from lwa_catalog.paths import CatalogLayout
 
@@ -338,13 +342,20 @@ def association_rows_from_match(
 def association_rows_from_survey_attach(
     meta_df: pd.DataFrame,
     band: str,
+    *,
+    prob_thresh: float | None = None,
 ) -> pd.DataFrame:
-    """Build unique radio-survey association rows from an attached metacatalog.
+    """Build radio-survey association rows from an attached metacatalog.
 
-    Keeps ``n_assoc_{band} == 1``. Uses ``RA_{band}``/``DEC_{band}`` when present,
-    else ``match_RA``/``match_DEC`` when ``match_source`` equals *band*, else LWA
+    When ``puma_p_{band}`` is present, keep rows with
+    ``puma_p_{band} >=`` *prob_thresh* (default
+    :attr:`PumaBayesConfig.prob_thresh`) and a finite stored survey position.
+    Otherwise fall back to forward-unique ``n_assoc_{band} == 1`` (legacy
+    tables). Uses ``RA_{band}``/``DEC_{band}`` when present, else
+    ``match_RA``/``match_DEC`` when ``match_source`` equals *band*, else LWA
     ``RA``/``DEC``. ``class_native`` is the band name. ``ref_id`` prefers
     ``Component_name`` / ``Source_id`` columns when present, else a RA/DEC key.
+    When ``puma_p_{band}`` exists it is copied onto output rows as ``puma_p``.
     """
     if meta_df is None or meta_df.empty:
         return empty_associations_frame()
@@ -353,17 +364,36 @@ def association_rows_from_survey_attach(
         raise ValueError(msg)
 
     n_col = f"n_assoc_{band}"
-    if n_col not in meta_df.columns:
+    puma_col = f"puma_p_{band}"
+    if n_col not in meta_df.columns and puma_col not in meta_df.columns:
         return empty_associations_frame()
 
-    work = meta_df.loc[
-        pd.to_numeric(meta_df[n_col], errors="coerce").fillna(0).astype(int) == 1
-    ].copy()
-    if work.empty:
-        return empty_associations_frame()
+    thresh = float(PumaBayesConfig().prob_thresh if prob_thresh is None else prob_thresh)
+    if not (0.0 < thresh <= 1.0):
+        raise ValueError("prob_thresh must be in (0, 1]")
 
     ra_band = f"RA_{band}"
     dec_band = f"DEC_{band}"
+
+    if puma_col in meta_df.columns:
+        p = pd.to_numeric(meta_df[puma_col], errors="coerce")
+        gate = np.isfinite(p.to_numpy(float)) & (p.to_numpy(float) >= thresh)
+        if ra_band in meta_df.columns:
+            ra_ok = np.isfinite(
+                pd.to_numeric(meta_df[ra_band], errors="coerce").to_numpy(float)
+            )
+            gate = gate & ra_ok
+        work = meta_df.loc[gate].copy()
+    elif n_col in meta_df.columns:
+        work = meta_df.loc[
+            pd.to_numeric(meta_df[n_col], errors="coerce").fillna(0).astype(int) == 1
+        ].copy()
+    else:
+        return empty_associations_frame()
+
+    if work.empty:
+        return empty_associations_frame()
+
     records: list[dict[str, Any]] = []
     for _, row in work.iterrows():
         meta_ra = float(pd.to_numeric(row.get("RA"), errors="coerce"))
@@ -378,6 +408,9 @@ def association_rows_from_survey_attach(
                 ref_ra = float(pd.to_numeric(row.get("match_RA"), errors="coerce"))
                 ref_dec = float(pd.to_numeric(row.get("match_DEC"), errors="coerce"))
         if not np.isfinite(ref_ra) or not np.isfinite(ref_dec):
+            # PUMA accept requires a stored survey position; skip orphans.
+            if puma_col in work.columns:
+                continue
             ref_ra, ref_dec = meta_ra, meta_dec
 
         ref_id = ""
@@ -389,19 +422,22 @@ def association_rows_from_survey_attach(
         if not ref_id:
             ref_id = ra_dec_key(ref_ra, ref_dec) if np.isfinite(ref_ra) else band
 
-        records.append(
-            {
-                "meta_id": int(row["meta_id"]),
-                "catalog": band,
-                "ref_id": ref_id,
-                "ref_ra": ref_ra,
-                "ref_dec": ref_dec,
-                "class_native": band,
-                "sep_arcsec": _sep_arcsec(meta_ra, meta_dec, ref_ra, ref_dec),
-                "n_ref": 1,
-            }
-        )
+        rec: dict[str, Any] = {
+            "meta_id": int(row["meta_id"]),
+            "catalog": band,
+            "ref_id": ref_id,
+            "ref_ra": ref_ra,
+            "ref_dec": ref_dec,
+            "class_native": band,
+            "sep_arcsec": _sep_arcsec(meta_ra, meta_dec, ref_ra, ref_dec),
+            "n_ref": 1,
+        }
+        if puma_col in work.columns:
+            rec["puma_p"] = float(pd.to_numeric(row.get(puma_col), errors="coerce"))
+        records.append(rec)
 
+    if not records:
+        return empty_associations_frame()
     out = pd.DataFrame.from_records(records)
     validate_associations(out)
     return out.reset_index(drop=True)

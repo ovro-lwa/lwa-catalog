@@ -136,6 +136,26 @@ def test_association_rows_from_survey_attach() -> None:
     assert rows.iloc[0]["ref_id"] == ra_dec_key(10.01, 20.01)
 
 
+def test_association_rows_from_survey_attach_puma_gate() -> None:
+    """PUMA accept includes multi-hit high-P rows; suppresses low puma_p."""
+    meta = pd.DataFrame(
+        {
+            "meta_id": [1, 2, 3],
+            "RA": [10.0, 11.0, 12.0],
+            "DEC": [20.0, 21.0, 22.0],
+            "n_assoc_NVSS": [2, 1, 1],
+            "puma_p_NVSS": [0.95, 0.4, 0.9],
+            "RA_NVSS": [10.01, np.nan, 12.01],
+            "DEC_NVSS": [20.01, np.nan, 22.01],
+            "Peak_flux_NVSS": [1.0, np.nan, 3.0],
+        }
+    )
+    rows = association_rows_from_survey_attach(meta, "NVSS", prob_thresh=0.8)
+    assert set(rows["meta_id"].astype(int)) == {1, 3}
+    assert "puma_p" in rows.columns
+    assert float(rows.loc[rows["meta_id"] == 1, "puma_p"].iloc[0]) == 0.95
+
+
 def test_replace_catalog_associations_isolated(tmp_path) -> None:
     layout = CatalogLayout(tmp_path)
     assert read_associations(layout).empty

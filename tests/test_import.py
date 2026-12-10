@@ -766,6 +766,28 @@ def test_analyze_ystack_exports() -> None:
     assert callable(summarize_ystack)
 
 
+def test_analyze_puma_bayes_exports() -> None:
+    from lwa_catalog.analyze import (
+        PumaBayesConfig,
+        PumaScoreResult,
+        accept_mask,
+        bayes_factor_positions,
+        score_neighbors,
+        sigma_1d_deg_from_bmaj,
+        summarize_puma_scores,
+    )
+
+    cfg = PumaBayesConfig()
+    assert cfg.prob_thresh == 0.8
+    assert cfg.f_beam == 0.03
+    assert hasattr(PumaScoreResult, "__dataclass_fields__")
+    assert callable(bayes_factor_positions)
+    assert callable(score_neighbors)
+    assert callable(sigma_1d_deg_from_bmaj)
+    assert callable(accept_mask)
+    assert callable(summarize_puma_scores)
+
+
 def test_analyze_tevcat_pwn_exports() -> None:
     from lwa_catalog.analyze import (
         TEVCAT_EXTRAGALACTIC_TYPES,
@@ -848,6 +870,32 @@ def test_analyze_gammastack_exports() -> None:
         "select_gamma_stack_samples",
         "stack_gamma",
         "summarize_gamma_stack",
+    ):
+        assert hasattr(analyze, name)
+        assert name in analyze.__all__
+
+
+def test_analyze_hess_overlay_exports() -> None:
+    from lwa_catalog import analyze
+
+    for name in (
+        "HgpsOverlayConfig",
+        "HgpsStrip",
+        "HgpsStripConfig",
+        "HgpsTargetConfig",
+        "build_hgps_strip",
+        "galactic_strip_header",
+        "plot_hgps_strip",
+        "radio_galactic_strip",
+        "annotate_hgps_sources",
+        "build_hgps_cutout",
+        "fetch_hgps_products",
+        "hgps_lwa_stats",
+        "hgps_peak_significance",
+        "load_hgps_catalog",
+        "load_hgps_map",
+        "select_hgps_targets",
+        "summarize_hgps_targets",
     ):
         assert hasattr(analyze, name)
         assert name in analyze.__all__

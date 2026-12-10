@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 import pandas as pd
@@ -21,8 +22,10 @@ from lwa_catalog.analyze.crossmatch_radius import (
     catalog_match_frame,
     match_radius_deg,
 )
+from lwa_catalog.analyze.puma_bayes import PumaBayesConfig
 from lwa_catalog.analyze.survey_attach import (
     _bands_present_order,
+    attach_band_puma_ranked,
     normalize_survey_band_catalog,
 )
 from lwa_catalog.constants import (
@@ -620,16 +623,22 @@ def attach_gleam_to_metacatalog(
     dec_max_deg: float = GLEAM_DEC_MAX_DEG,
     footprint_filter: bool = True,
     match_base: pd.DataFrame | None = None,
+    ranking: Literal["puma", "peak_flux"] = "puma",
+    puma_config: PumaBayesConfig | None = None,
 ) -> pd.DataFrame:
     """Attach GLEAM as photometric bands after a single position match.
 
     Writes ``n_assoc_GLEAM`` / ``n_confused_GLEAM`` / ``RA_GLEAM`` / ``DEC_GLEAM``
     / ``Component_name_GLEAM`` plus ``Peak_flux_GLEAMnn`` / ``Total_flux_GLEAMnn``
-    (+ errors) for all 20 narrowbands from the same matched GLEAM row. The wide
-    170–231 MHz Peak/Total is used only for the match representative pick and is
-    **not** written as ``Peak_flux_GLEAM`` / ``Total_flux_GLEAM``. Unmatched
-    survey rows are discarded. LWA astrometry is unchanged.
+    (+ errors) for all 20 narrowbands from the **same** matched GLEAM row
+    (PUMA best-``P`` when ``ranking="puma"``, else brightest Total/Peak). The
+    wide 170–231 MHz Peak/Total is used only for the peak_flux representative
+    pick and is **not** written as ``Peak_flux_GLEAM`` / ``Total_flux_GLEAM``.
+    Unmatched / below-threshold rows are discarded for photometry. LWA
+    astrometry is unchanged. Default ranking writes ``puma_p_GLEAM``.
     """
+    if ranking not in ("puma", "peak_flux"):
+        raise ValueError(f"ranking must be 'puma' or 'peak_flux', got {ranking!r}")
     if reference_radius is None:
         reference_radius = GLEAM_REFERENCE_RADIUS_LOCALIZATION
 
@@ -661,22 +670,36 @@ def attach_gleam_to_metacatalog(
         base_dec = match_base["DEC"].to_numpy(dtype=float)
         base_bmaj = match_base["BMAJ"].to_numpy(dtype=float)
 
-    out = associate_band_into_metacatalog(
-        work,
-        survey,
-        GLEAM_ASSOC_BAND,
-        assoc_bands=(GLEAM_ASSOC_BAND,),
-        band_fields=_GLEAM_ATTACH_CORE_FIELDS,
-        color_bands=color_bands,
-        primary_flux=False,
-        astrometry_from_highest_frequency=False,
-        append_unmatched=False,
-        update_bmaj_match=False,
-        representative="peak_flux",
-        base_bmaj=base_bmaj,
-        base_ra=base_ra,
-        base_dec=base_dec,
-    )
+    if ranking == "puma":
+        out, accepted_j = attach_band_puma_ranked(
+            work,
+            survey,
+            GLEAM_ASSOC_BAND,
+            band_fields=_GLEAM_ATTACH_CORE_FIELDS,
+            color_bands=color_bands,
+            base_ra=base_ra,
+            base_dec=base_dec,
+            base_bmaj=base_bmaj,
+            puma_config=puma_config,
+        )
+    else:
+        out = associate_band_into_metacatalog(
+            work,
+            survey,
+            GLEAM_ASSOC_BAND,
+            assoc_bands=(GLEAM_ASSOC_BAND,),
+            band_fields=_GLEAM_ATTACH_CORE_FIELDS,
+            color_bands=color_bands,
+            primary_flux=False,
+            astrometry_from_highest_frequency=False,
+            append_unmatched=False,
+            update_bmaj_match=False,
+            representative="peak_flux",
+            base_bmaj=base_bmaj,
+            base_ra=base_ra,
+            base_dec=base_dec,
+        )
+        accepted_j = None
 
     # Fan out narrowband fluxes from the same representative GLEAM row.
     for band in GLEAM_BANDS:
@@ -686,6 +709,18 @@ def attach_gleam_to_metacatalog(
                 out[col] = np.nan
 
     if out.empty or survey.empty:
+        return out
+
+    if ranking == "puma":
+        assert accepted_j is not None
+        for i, j in enumerate(accepted_j):
+            if int(j) < 0:
+                continue
+            best = survey.iloc[int(j)]
+            for band in GLEAM_BANDS:
+                for fld in SUBBAND_METACATALOG_FLUX_FIELDS:
+                    col = f"{fld}_{band}"
+                    out.at[i, col] = best.get(col, np.nan)
         return out
 
     if base_ra is None:

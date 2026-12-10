@@ -4,11 +4,21 @@ Unmatched survey sources are not seeded as new rows. ``match_RA`` /
 ``match_DEC`` / ``match_source`` / ``match_sigma_deg`` record the best cascaded
 match position and 1σ radius (survey coords after bijective
 VLSSR→NVSS→RACSmid→RACSlow2→RACShigh→VLASS when enabled; otherwise native
-LWA). Top-level LWA astrometry and ``BMAJ_match`` are left unchanged. Stored
-survey flux is the brightest associated hit (preferring ``Total_flux`` when
-available, else peak); ``n_assoc_{band}`` counts every hit inside the match
-radius; ``n_confused_{band}`` counts how many metacatalog rows claim the stored
-survey source.
+LWA). Top-level LWA astrometry and ``BMAJ_match`` are left unchanged.
+
+Default ranking is positional PUMA best-:math:`P(H|D)` (Approach B): among
+``associate_catalogs`` hits, store the survey row with highest posterior when
+``P >=`` :attr:`~lwa_catalog.analyze.puma_bayes.PumaBayesConfig.prob_thresh`
+(default 0.8). Always write ``puma_p_{band}`` (best ``P``, or NaN if no hits).
+Below threshold, photometric band columns stay empty / NaN and the band is
+**not** added to ``bands_present``, but ``n_assoc_{band}`` still counts every
+beam-gate hit. Opt out with ``ranking="peak_flux"`` (brightest Total/Peak).
+
+``n_confused_{band}`` counts how many metacatalog rows claim the **stored**
+survey source (0 when the PUMA accept gate rejects).
+
+Do not treat ``n_assoc_{band} > 0`` alone as photometric accept — use finite
+``Total_flux_{band}`` / ``Peak_flux_{band}`` or ``puma_p_{band} >=`` threshold.
 
 LoDeSS is photometrically attached after the cascade (same PSF-ordered attach
 list) but does **not** advance the bootstrap frame.
@@ -17,6 +27,7 @@ list) but does **not** advance the bootstrap frame.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from typing import Literal
 
 import numpy as np
 import pandas as pd
@@ -39,16 +50,50 @@ from lwa_catalog.analyze.crossmatch_radius import (
 )
 from lwa_catalog.analyze.lodess import _footprint_filter_lodess
 from lwa_catalog.analyze.nvss import _footprint_filter_nvss
+from lwa_catalog.analyze.puma_bayes import (
+    PumaBayesConfig,
+    footprint_overlap_sr,
+    iso_sigma_from_errors,
+    scaled_density,
+    score_neighbors,
+    sigma_1d_deg_from_bmaj,
+)
 from lwa_catalog.analyze.vlass import _footprint_filter_vlass
 from lwa_catalog.analyze.vlssr import _footprint_filter_vlssr
 from lwa_catalog.constants import (
+    GLEAM_POSITION_ERROR_DEFAULT_ARCSEC,
     LODES_DEC_MIN_DEG,
+    LODES_POSITION_ERROR_DEFAULT_ARCSEC,
     NVSS_DEC_MIN_DEG,
+    NVSS_POSITION_ERROR_DEFAULT_ARCSEC,
     RACS_DEC_MAX_DEG,
+    RACS_POSITION_ERROR_DEFAULT_ARCSEC,
     SUBBAND_METACATALOG_FLUX_FIELDS,
+    VLASS_BMAJ_ARCSEC,
     VLASS_DEC_MIN_DEG,
+    VLSSR_POSITION_ERROR_ARCSEC,
 )
-from lwa_catalog.create.merge import associate_band_into_metacatalog, associate_catalogs
+from lwa_catalog.create.merge import (
+    _accumulate_n_lst_contributions,
+    _attach_band_columns,
+    _claimant_counts,
+    _empty_band_cols,
+    _update_bands_present,
+    associate_band_into_metacatalog,
+    associate_catalogs,
+)
+
+# Default isotropic survey position σ (arcsec) when E_RA/E_DEC are missing.
+_SURVEY_SIG_DEFAULT_ARCSEC: dict[str, float] = {
+    "VLSSR": VLSSR_POSITION_ERROR_ARCSEC,
+    "NVSS": NVSS_POSITION_ERROR_DEFAULT_ARCSEC,
+    "RACSlow2": RACS_POSITION_ERROR_DEFAULT_ARCSEC,
+    "RACSmid": RACS_POSITION_ERROR_DEFAULT_ARCSEC,
+    "RACShigh": RACS_POSITION_ERROR_DEFAULT_ARCSEC,
+    "VLASS": VLASS_BMAJ_ARCSEC,
+    "LoDeSS": LODES_POSITION_ERROR_DEFAULT_ARCSEC,
+    "GLEAM": GLEAM_POSITION_ERROR_DEFAULT_ARCSEC,
+}
 
 # Photometric attach order (PSF coarse → fine, then LoDeSS).
 RADIO_SURVEY_BANDS: tuple[str, ...] = (
@@ -159,6 +204,158 @@ def _footprint_filter_survey(
     return survey_df
 
 
+def _lwa_sig_deg_from_meta(
+    meta_df: pd.DataFrame,
+    config: PumaBayesConfig,
+) -> np.ndarray:
+    """1σ LWA proxy from ``BMAJ_precise`` / ``BMAJ`` / ``BMAJ_match`` (degrees)."""
+    if "BMAJ_precise" in meta_df.columns:
+        b = pd.to_numeric(meta_df["BMAJ_precise"], errors="coerce").to_numpy(float)
+    elif "BMAJ" in meta_df.columns:
+        b = pd.to_numeric(meta_df["BMAJ"], errors="coerce").to_numpy(float)
+    else:
+        b = pd.to_numeric(meta_df["BMAJ_match"], errors="coerce").to_numpy(float)
+    med = float(np.nanmedian(b)) if len(b) else float("nan")
+    if not np.isfinite(med) or med <= 0.0:
+        med = 500.0 / 3600.0
+    b = np.where(np.isfinite(b) & (b > 0.0), b, med)
+    return sigma_1d_deg_from_bmaj(
+        b, f_beam=config.f_beam, sigma_sys_arcsec=config.sigma_sys_arcsec
+    )
+
+
+def _survey_sig_deg(survey_df: pd.DataFrame, band: str) -> np.ndarray:
+    """Isotropic survey 1σ (degrees) from ``E_RA``/``E_DEC`` or catalog default."""
+    default_as = float(_SURVEY_SIG_DEFAULT_ARCSEC.get(band, 3.0))
+    default_deg = default_as / 3600.0
+    if "E_RA" in survey_df.columns and "E_DEC" in survey_df.columns:
+        return iso_sigma_from_errors(
+            pd.to_numeric(survey_df["E_RA"], errors="coerce").to_numpy(float),
+            pd.to_numeric(survey_df["E_DEC"], errors="coerce").to_numpy(float),
+            default_deg,
+        )
+    return np.full(len(survey_df), default_deg, dtype=float)
+
+
+def attach_band_puma_ranked(
+    meta_df: pd.DataFrame,
+    survey_df: pd.DataFrame,
+    band: str,
+    *,
+    band_fields: Sequence[str] = SUBBAND_METACATALOG_FLUX_FIELDS,
+    color_bands: Sequence[str],
+    base_ra: np.ndarray | None,
+    base_dec: np.ndarray | None,
+    base_bmaj: np.ndarray,
+    puma_config: PumaBayesConfig | None = None,
+) -> tuple[pd.DataFrame, np.ndarray]:
+    """Attach *band* using best positional ``P`` among beam-gate hits.
+
+    Returns ``(attached_df, accepted_j)`` where ``accepted_j[i]`` is the survey
+    iloc of the stored hit (−1 when unmatched or below threshold). Always writes
+    ``puma_p_{band}``. ``n_assoc_{band}`` counts all hits even when rejected.
+    """
+    cfg = puma_config or PumaBayesConfig()
+    work = meta_df.reset_index(drop=True)
+    survey = survey_df.reset_index(drop=True)
+    n_meta = len(work)
+    accepted_j = np.full(n_meta, -1, dtype=int)
+    puma_col = f"puma_p_{band}"
+
+    if work.empty:
+        out = associate_band_into_metacatalog(
+            work,
+            survey,
+            band,
+            assoc_bands=(band,),
+            band_fields=band_fields,
+            color_bands=color_bands,
+            primary_flux=False,
+            astrometry_from_highest_frequency=False,
+            append_unmatched=False,
+            update_bmaj_match=False,
+            representative="peak_flux",
+        )
+        out[puma_col] = pd.Series(dtype=float)
+        return out, accepted_j
+
+    if base_ra is None:
+        ra = work["RA"].to_numpy(dtype=float)
+        dec = work["DEC"].to_numpy(dtype=float)
+    else:
+        ra = np.asarray(base_ra, dtype=float)
+        dec = np.asarray(base_dec, dtype=float)
+    radii = np.asarray(base_bmaj, dtype=float)
+    match_base = pd.DataFrame({"RA": ra, "DEC": dec, "BMAJ": radii})
+    hits, _ = associate_catalogs(match_base, survey)
+    claimants = _claimant_counts(hits)
+
+    empty_cols = _empty_band_cols(assoc_bands=(band,), band_fields=band_fields)
+    if survey.empty:
+        rows: list[dict] = []
+        for _, mrow in work.iterrows():
+            entry = mrow.to_dict()
+            for col, value in empty_cols.items():
+                entry.setdefault(col, value)
+            entry[puma_col] = np.nan
+            rows.append(entry)
+        return pd.DataFrame(rows), accepted_j
+
+    base_sig = _lwa_sig_deg_from_meta(work, cfg)
+    other_sig = _survey_sig_deg(survey, band)
+    nu_base = scaled_density(work, cfg.ra_lim, cfg.dec_lim)
+    nu_other = scaled_density(survey, cfg.ra_lim, cfg.dec_lim)
+    omega = footprint_overlap_sr(cfg.dec_lim)
+    scores = score_neighbors(
+        ra,
+        dec,
+        base_sig,
+        survey["RA"].to_numpy(dtype=float),
+        survey["DEC"].to_numpy(dtype=float),
+        other_sig,
+        hits,
+        nu_base=max(float(nu_base), 1.0),
+        nu_other=max(float(nu_other), 1.0),
+        omega_overlap_sr=omega,
+        config=cfg,
+    )
+
+    rows = []
+    for i, mrow in work.iterrows():
+        entry = mrow.to_dict()
+        for col, value in empty_cols.items():
+            entry.setdefault(col, value)
+        band_hits = hits.get(i, [])
+        n_hits = len(band_hits)
+        p_best = float(scores.best_p[i]) if n_hits else float("nan")
+        entry[puma_col] = p_best
+        entry[f"n_assoc_{band}"] = n_hits
+        j_best = int(scores.best_j[i]) if n_hits else -1
+        accept = (
+            n_hits > 0
+            and j_best >= 0
+            and np.isfinite(p_best)
+            and p_best >= float(cfg.prob_thresh)
+        )
+        if accept:
+            best = survey.iloc[j_best]
+            _attach_band_columns(
+                entry,
+                best,
+                band,
+                n_hits,
+                n_confused=claimants.get(j_best, 1),
+                band_fields=band_fields,
+            )
+            _accumulate_n_lst_contributions(entry, best)
+            _update_bands_present(entry, band, color_bands=color_bands)
+            accepted_j[i] = j_best
+        else:
+            entry[f"n_confused_{band}"] = 0
+        rows.append(entry)
+    return pd.DataFrame(rows), accepted_j
+
+
 def attach_survey_to_metacatalog(
     meta_df: pd.DataFrame,
     survey_df: pd.DataFrame,
@@ -170,6 +367,8 @@ def attach_survey_to_metacatalog(
     color_bands: Sequence[str] | None = None,
     footprint_filter: bool = True,
     match_base: pd.DataFrame | None = None,
+    ranking: Literal["puma", "peak_flux"] = "puma",
+    puma_config: PumaBayesConfig | None = None,
 ) -> pd.DataFrame:
     """Attach one external catalog onto *meta_df* as photometric band *band*.
 
@@ -181,7 +380,15 @@ def attach_survey_to_metacatalog(
     match_base
         Optional ``RA``/``DEC``/``BMAJ`` frame (iloc-aligned with *meta_df*) used
         for association instead of metacatalog coordinates / *lwa_radius*.
+    ranking
+        ``"puma"`` (default) stores the best positional posterior neighbor when
+        ``P >=`` threshold and writes ``puma_p_{band}``. ``"peak_flux"`` keeps
+        the legacy brightest-Total/Peak pick (no ``puma_p_*`` column).
+    puma_config
+        Optional :class:`~lwa_catalog.analyze.puma_bayes.PumaBayesConfig`.
     """
+    if ranking not in ("puma", "peak_flux"):
+        raise ValueError(f"ranking must be 'puma' or 'peak_flux', got {ranking!r}")
     if reference_radius is None:
         reference_radius = _DEFAULT_REFERENCE_RADIUS.get(band, LWA_CROSSMATCH_RADIUS_BEAM)
 
@@ -195,21 +402,6 @@ def attach_survey_to_metacatalog(
     if footprint_filter:
         survey = _footprint_filter_survey(band, survey, work)
     survey = apply_match_radius(survey, reference_radius)
-
-    if work.empty:
-        return associate_band_into_metacatalog(
-            work,
-            survey,
-            band,
-            assoc_bands=(band,),
-            band_fields=band_fields,
-            color_bands=color_bands,
-            primary_flux=False,
-            astrometry_from_highest_frequency=False,
-            append_unmatched=False,
-            update_bmaj_match=False,
-            representative="peak_flux",
-        )
 
     if match_base is None:
         base_ra = None
@@ -228,6 +420,20 @@ def attach_survey_to_metacatalog(
         base_ra = match_base["RA"].to_numpy(dtype=float)
         base_dec = match_base["DEC"].to_numpy(dtype=float)
         base_bmaj = match_base["BMAJ"].to_numpy(dtype=float)
+
+    if ranking == "puma":
+        out, _ = attach_band_puma_ranked(
+            work,
+            survey,
+            band,
+            band_fields=band_fields,
+            color_bands=color_bands,
+            base_ra=base_ra,
+            base_dec=base_dec,
+            base_bmaj=base_bmaj,
+            puma_config=puma_config,
+        )
+        return out
 
     return associate_band_into_metacatalog(
         work,
@@ -297,6 +503,8 @@ def attach_radio_surveys_to_metacatalog(
     band_fields: Sequence[str] = SUBBAND_METACATALOG_FLUX_FIELDS,
     footprint_filter: bool = True,
     cascade_bootstrap: bool = False,
+    ranking: Literal["puma", "peak_flux"] = "puma",
+    puma_config: PumaBayesConfig | None = None,
 ) -> pd.DataFrame:
     """Attach radio surveys onto *meta_df* as photometric bands.
 
@@ -310,10 +518,13 @@ def attach_radio_surveys_to_metacatalog(
     rewriting metacatalog ``RA``/``DEC``. Any remaining keys that appear in both
     *surveys* and :data:`RADIO_SURVEY_BANDS` (typically ``LoDeSS``) are then
     attached using the final bootstrap frame **without** further advance.
+    Cascade bijective advance still uses hit-map uniqueness (not PUMA ranking).
 
     Always adds ``match_RA`` / ``match_DEC`` / ``match_source`` /
     ``match_sigma_deg`` from the final match frame (cascaded survey position
     when bijective; otherwise LWA).
+
+    See :func:`attach_survey_to_metacatalog` for *ranking* / *puma_config*.
     """
     radii = dict(_DEFAULT_REFERENCE_RADIUS)
     if reference_radii is not None:
@@ -332,6 +543,7 @@ def attach_radio_surveys_to_metacatalog(
     ]
     color_bands = _bands_present_order(meta_df, (*present, *leftover))
     out = meta_df.reset_index(drop=True)
+    attach_kw = {"ranking": ranking, "puma_config": puma_config}
 
     if not cascade_bootstrap:
         for band in present:
@@ -344,6 +556,7 @@ def attach_radio_surveys_to_metacatalog(
                 band_fields=band_fields,
                 color_bands=color_bands,
                 footprint_filter=footprint_filter,
+                **attach_kw,
             )
         return _write_match_positions(out, native_lwa_frame(out, lwa_radius))
 
@@ -371,6 +584,7 @@ def attach_radio_surveys_to_metacatalog(
             color_bands=color_bands,
             footprint_filter=footprint_filter,
             match_base=match_base,
+            **attach_kw,
         )
 
         adopt_radius = _BOOTSTRAP_ADOPT_RADIUS.get(band, radii[band])
@@ -396,6 +610,7 @@ def attach_radio_surveys_to_metacatalog(
                 color_bands=color_bands,
                 footprint_filter=footprint_filter,
                 match_base=match_base,
+                **attach_kw,
             )
 
     return _write_match_positions(out, frame)

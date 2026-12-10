@@ -10,7 +10,10 @@ from lwa_catalog.analyze.associations import (
     association_rows_from_survey_attach,
     harmonize_class_native,
 )
-from lwa_catalog.analyze.crossmatch_radius import LWA_CROSSMATCH_RADIUS_BEAM
+from lwa_catalog.analyze.crossmatch_radius import (
+    CrossmatchRadiusSpec,
+    LWA_CROSSMATCH_RADIUS_BEAM,
+)
 from lwa_catalog.analyze.gleam import (
     GLEAM_ASSOC_BAND,
     GleamMatchConfig,
@@ -148,6 +151,51 @@ def test_match_respects_lwa_match_frame(tmp_path) -> None:
         lwa_match=lwa_match,
     )
     assert int(result.summary["n_meta_matched"]) == 0
+
+
+def test_attach_gleam_puma_fanout_uses_closer_row(tmp_path) -> None:
+    """Narrowband fan-out must follow the PUMA winner, not the brightest wide peak."""
+    from lwa_catalog.analyze.puma_bayes import PumaBayesConfig
+
+    path = tmp_path / "gleam_multi.fits"
+    table = Table(
+        {
+            "Name": ["GLEAM close", "GLEAM bright-far"],
+            "RAJ2000": [10.0 + 3.0 / 3600.0, 10.0 + 90.0 / 3600.0],
+            "DEJ2000": [25.0, 25.0],
+            "err_RAJ2000": [0.0005, 0.0005],
+            "err_DEJ2000": [0.0004, 0.0004],
+            "peak_flux_wide": [0.2, 5.0],
+            "err_peak_flux_wide": [0.02, 0.5],
+            "int_flux_wide": [0.25, 6.0],
+            "err_int_flux_wide": [0.03, 0.6],
+            "peak_flux_076": [0.3, 9.0],
+            "err_peak_flux_076": [0.03, 0.9],
+            "int_flux_076": [0.35, 10.0],
+            "err_int_flux_076": [0.04, 1.0],
+            "peak_flux_227": [0.1, 2.0],
+            "err_peak_flux_227": [0.01, 0.2],
+            "int_flux_227": [0.12, 2.5],
+            "err_int_flux_227": [0.01, 0.25],
+            "psf_a_wide": [120.0, 120.0],
+            "psf_b_wide": [110.0, 110.0],
+        }
+    )
+    table.write(path, format="fits", overwrite=True)
+    gleam = load_gleam_catalog(path)
+    meta = pd.DataFrame([_meta_row(meta_id=1, ra=10.0, dec=25.0, bmaj=1.0)])
+    out = attach_gleam_to_metacatalog(
+        meta,
+        gleam,
+        lwa_radius=CrossmatchRadiusSpec(mode="fixed", fixed_arcsec=3600.0),
+        footprint_filter=False,
+        ranking="puma",
+        puma_config=PumaBayesConfig(prob_thresh=0.5),
+    )
+    row = out.iloc[0]
+    assert int(row["n_assoc_GLEAM"]) == 2
+    assert float(row["Peak_flux_GLEAM76"]) == pytest.approx(0.3)
+    assert float(row["puma_p_GLEAM"]) >= 0.5
 
 
 def test_attach_gleam_writes_narrowband_fluxes(tmp_path) -> None:
