@@ -36,6 +36,7 @@ from lwa_catalog.analyze.puma_bayes import (
     sigma_1d_deg_from_bmaj,
 )
 from lwa_catalog.constants import (
+    ATNF_POSITION_ERROR_DEFAULT_ARCSEC,
     ERASS3_POSITION_ERROR_DEFAULT_ARCSEC,
     FREUND2022_POSITION_ERROR_DEFAULT_ARCSEC,
     MILLIQUAS_POSITION_ERROR_DEFAULT_ARCSEC,
@@ -57,6 +58,7 @@ _MATCH_REF_SIG_DEFAULT_ARCSEC: dict[str, float] = {
     "NEDLVS": NEDLVS_CATALOG_POSITION_SIGMA_ARCSEC,
     "UNVEIL": UNVEIL_POSITION_ERROR_DEFAULT_ARCSEC,
     "RFC": RFC_POSITION_ERROR_DEFAULT_ARCSEC,
+    "ATNF": ATNF_POSITION_ERROR_DEFAULT_ARCSEC,
     "RedMaPPer": 10.0,
     "Xu2022": 60.0,
     "TeVCat": 60.0,
@@ -94,6 +96,8 @@ HARMONIZED_CLASS_MAP: dict[str, str] = {
     "2RXS": "xray",
     "eRASS3": "xray",
     "TeVCat": "tev",
+    "ATNF": "pulsar",
+    "pulsar": "pulsar",
     # RFC NED ``type`` examples (actual logic is catalog-aware for RFC).
     "QSO": "agn",
     "QSOc": "agn",
@@ -221,6 +225,15 @@ ASSOCIATION_SPEC_RFC = CatalogAssociationSpec(
     n_col="n_rfc",
     class_column="type",
     id_fallback_columns=("Comnam",),
+)
+ASSOCIATION_SPEC_ATNF = CatalogAssociationSpec(
+    catalog="ATNF",
+    id_column="Name",
+    positions_col="atnf_positions",
+    n_col="n_atnf",
+    class_column="class_native",
+    id_fallback_columns=("PSRJ", "PSRB"),
+    class_detail_column="Type",
 )
 
 
@@ -816,6 +829,8 @@ def harmonize_class_native(catalog: str, class_native: str) -> str:
         if native == "XrayS":
             return "xray"
         return HARMONIZED_CLASS_MAP.get(native, "unknown")
+    if cat == "ATNF":
+        return "pulsar"
     if cat == "eRASS3":
         if native.lower() == "blazar":
             return "agn"

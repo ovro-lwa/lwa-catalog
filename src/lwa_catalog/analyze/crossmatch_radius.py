@@ -12,6 +12,7 @@ from astropy.coordinates import SkyCoord
 
 from lwa_catalog.analyze.reliability import resolve_bmaj
 from lwa_catalog.constants import (
+    ATNF_POSITION_ERROR_DEFAULT_ARCSEC,
     ERASS3_POSITION_ERROR_DEFAULT_ARCSEC,
     FREUND2022_POSITION_ERROR_DEFAULT_ARCSEC,
     GLEAM_BMAJ_ARCSEC,
@@ -194,6 +195,15 @@ TEVCAT_REFERENCE_RADIUS_FIXED = CrossmatchRadiusSpec(
 MILLIQUAS_REFERENCE_RADIUS_FIXED = CrossmatchRadiusSpec(
     mode="fixed",
     fixed_arcsec=MILLIQUAS_POSITION_ERROR_DEFAULT_ARCSEC,
+)
+# ATNF pulsars: fixed 1″ timing-position gate (LWA beam dominates the sep cut).
+ATNF_REFERENCE_RADIUS_FIXED = CrossmatchRadiusSpec(
+    mode="fixed",
+    fixed_arcsec=ATNF_POSITION_ERROR_DEFAULT_ARCSEC,
+)
+ATNF_REFERENCE_RADIUS_LOCALIZATION = CrossmatchRadiusSpec(
+    mode="localization",
+    default_arcsec=ATNF_POSITION_ERROR_DEFAULT_ARCSEC,
 )
 # UNVEIL VLASS2 side: per-row E_RA/E_DEC (deg) with VLASS-beam fallback.
 UNVEIL_REFERENCE_RADIUS_LOCALIZATION = CrossmatchRadiusSpec(

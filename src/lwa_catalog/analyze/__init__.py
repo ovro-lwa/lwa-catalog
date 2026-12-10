@@ -20,6 +20,7 @@ from lwa_catalog.analyze.anomaly import (
 )
 from lwa_catalog.analyze.associations import (
     ASSOCIATION_REQUIRED_COLUMNS,
+    ASSOCIATION_SPEC_ATNF,
     ASSOCIATION_SPEC_ERASS3,
     ASSOCIATION_SPEC_FREUND2022,
     ASSOCIATION_SPEC_MCXC,
@@ -86,7 +87,19 @@ from lwa_catalog.analyze.bootstrap import (
     native_lwa_frame,
     select_bijective_pairs,
 )
+from lwa_catalog.analyze.atnf import (
+    ATNF_LOAD_COLUMNS,
+    AtnfMatchConfig,
+    AtnfMatchResult,
+    download_atnf_catalog,
+    load_atnf_catalog,
+    match_catalog_to_atnf,
+    select_unique_atnf_matches,
+    summarize_atnf_match,
+)
 from lwa_catalog.analyze.crossmatch_radius import (
+    ATNF_REFERENCE_RADIUS_FIXED,
+    ATNF_REFERENCE_RADIUS_LOCALIZATION,
     DEFAULT_PRECISE_BEAM_FRAC,
     ERASS3_REFERENCE_RADIUS_LOCALIZATION,
     FREUND2022_REFERENCE_RADIUS_LOCALIZATION,
@@ -518,6 +531,7 @@ from lwa_catalog.analyze.ystack import (
 
 __all__ = [
     "ASSOCIATION_REQUIRED_COLUMNS",
+    "ASSOCIATION_SPEC_ATNF",
     "ASSOCIATION_SPEC_ERASS3",
     "ASSOCIATION_SPEC_FREUND2022",
     "ASSOCIATION_SPEC_MILLIQUAS",
@@ -529,6 +543,11 @@ __all__ = [
     "ASSOCIATION_SPEC_REDMAPPER",
     "ASSOCIATION_SPEC_UNVEIL",
     "ASSOCIATION_SPEC_XU2022",
+    "ATNF_LOAD_COLUMNS",
+    "ATNF_REFERENCE_RADIUS_FIXED",
+    "ATNF_REFERENCE_RADIUS_LOCALIZATION",
+    "AtnfMatchConfig",
+    "AtnfMatchResult",
     "CatalogAssociationSpec",
     "HARMONIZED_CLASS_MAP",
     "RADIO_ASSOCIATION_CATALOGS",
@@ -612,6 +631,7 @@ __all__ = [
     "REDMAPPER_LOAD_COLUMNS",
     "RedmapperMatchConfig",
     "RedmapperMatchResult",
+    "download_atnf_catalog",
     "download_redmapper_catalog",
     "filter_redmapper_footprint",
     "load_redmapper_catalog",
@@ -763,11 +783,15 @@ __all__ = [
     "RFC_LOAD_COLUMNS",
     "RfcMatchConfig",
     "RfcMatchResult",
+    "load_atnf_catalog",
     "load_rfc_catalog",
     "load_rfc_cross_match",
+    "match_catalog_to_atnf",
     "match_catalog_to_rfc",
     "rfc_type_counts",
+    "select_unique_atnf_matches",
     "select_unique_rfc_matches",
+    "summarize_atnf_match",
     "summarize_rfc_match",
     "ForcedPhotometryConfig",
     "ForcedPhotometryResult",

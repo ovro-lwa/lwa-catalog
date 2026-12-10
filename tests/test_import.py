@@ -226,6 +226,28 @@ def test_analyze_rfc_exports() -> None:
     assert RFC_REFERENCE_RADIUS_LOCALIZATION.mode == "localization"
 
 
+def test_analyze_atnf_exports() -> None:
+    from lwa_catalog.analyze import (
+        ASSOCIATION_SPEC_ATNF,
+        ATNF_REFERENCE_RADIUS_FIXED,
+        AtnfMatchConfig,
+        AtnfMatchResult,
+        download_atnf_catalog,
+        load_atnf_catalog,
+        match_catalog_to_atnf,
+        summarize_atnf_match,
+    )
+
+    assert callable(download_atnf_catalog)
+    assert callable(load_atnf_catalog)
+    assert callable(match_catalog_to_atnf)
+    assert callable(summarize_atnf_match)
+    assert AtnfMatchConfig().target == "metacatalog"
+    assert hasattr(AtnfMatchResult, "__dataclass_fields__")
+    assert ASSOCIATION_SPEC_ATNF.catalog == "ATNF"
+    assert ATNF_REFERENCE_RADIUS_FIXED.mode == "fixed"
+
+
 def test_analyze_erass3_exports() -> None:
     from lwa_catalog.analyze import (
         Erass3MatchConfig,

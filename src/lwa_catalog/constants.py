@@ -220,6 +220,19 @@ TEVCAT_DEFAULT_PATH: Path = REFERENCE_CATALOGS_DIR / "tevcat.vot"
 # Fallback angular extent when size_x/size_y are missing (point-like TeV).
 TEVCAT_DEFAULT_EXTENT_ARCMIN: float = 3.0
 
+# ATNF Pulsar Catalogue (Manchester et al. 2005; live ``psrcat.db``).
+# Download once:
+#   python -c "from lwa_catalog.analyze import download_atnf_catalog; download_atnf_catalog()"
+ATNF_DOWNLOAD_URL: str = (
+    "https://www.atnf.csiro.au/research/pulsar/psrcat/downloads/psrcat_pkg.tar.gz"
+)
+ATNF_CATALOG_DIR: Path = REFERENCE_CATALOGS_DIR / "psrcat"
+ATNF_DEFAULT_PATH: Path = ATNF_CATALOG_DIR / "psrcat.db"
+ATNF_TARBALL_DEFAULT_PATH: Path = ATNF_CATALOG_DIR / "psrcat_pkg.tar.gz"
+# Typical timing-position 1σ when per-source RAJ/DECJ errors are absent (arcsec).
+# Match gate is LWA-beam dominated; this value feeds PUMA reference σ.
+ATNF_POSITION_ERROR_DEFAULT_ARCSEC: float = 1.0
+
 # MilliQUAS (Flesch) all-sky quasar/AGN catalog. Operator file is FITS despite
 # the ``.dat`` suffix (e.g. ``/fast/claw/catalogs/milliquas.dat``).
 MILLIQUAS_DEFAULT_PATH: Path = REFERENCE_CATALOGS_DIR / "milliquas.dat"
